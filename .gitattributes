@@ -1,0 +1,10 @@
+# Carried from emu198x/emu198x's .gitattributes with these paths.
+test-data/commodore/board-split-v22/*.state binary
+test-data/commodore/board-split-v22/*.output binary
+/test-data/commodore/c64/lightpen/*.bin binary
+/test-data/commodore/c64/ntsc-greydot/*.png binary
+/test-data/commodore/c64/ntsc-greydot/*.bin binary
+/test-data/commodore/c64/debug198x/*.prg binary
+/crates/emu198x-common-commodore-c64/test-data/*.prg binary
+/crates/emu198x-common-commodore-c64/test-data/*.bin binary
+/crates/emu198x-runtime-commodore-c64/tests/fixtures/*.d64 binary
