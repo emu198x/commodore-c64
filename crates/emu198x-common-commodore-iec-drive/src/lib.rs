@@ -3,7 +3,7 @@
 //! verbatim.
 //!
 //! This is phase 2 of the drive unification (#806). Phase 1 (#764) hoisted the
-//! GCR rotation/serialiser engine into `common-commodore-drive-gcr`; the board
+//! GCR rotation/serialiser engine into `emu198x-common-commodore-drive-gcr`; the board
 //! *around* it — the CPU bus loop's components, the VIA register file, and the
 //! byte-identical VIA↔IEC wiring — was still duplicated. Each drive **embeds** an
 //! [`IecDriveBoard`] and keeps only what genuinely differs: its ROM, its address
@@ -14,8 +14,8 @@
 //! inputs, byte-ready→CA1) are threaded the engine/disk state by the drive — see
 //! the plan's board↔engine coupling contract — and land here in a later step.
 
-use common_commodore_drive_gcr::GcrRotationEngine;
-use common_commodore_iec::IecBus;
+use emu198x_common_commodore_drive_gcr::GcrRotationEngine;
+use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
 use emu198x_mos_via_6522::Via6522;
 

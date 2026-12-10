@@ -3,16 +3,16 @@
 use std::borrow::Cow;
 
 use crate::boards::C64;
-use common_commodore_c64::{AudioControls, C64Model, SidChannel};
-use common_commodore_iec::IecBus;
+use emu198x_common_commodore_c64::{AudioControls, C64Model, SidChannel};
+use emu198x_common_commodore_iec::IecBus;
 use emu198x_esp_at_modem::EspAtTcpBridge;
+use emu198x_machine_commodore_1541::Drive1541;
+use emu198x_machine_commodore_1581::Drive1581;
 use emu198x_shell::{
     AudioPacket, CapabilitySet, ControlCommand, FirmwareSet, FramePacket, HostIo, MachineCore,
     MachineError, MachineProfile, MachineTime, MediaImage, MediaKind, MediaSet,
     MediaTransportAction, ResetKind, RunResult, StopReason, TraceEvent,
 };
-use machine_commodore_1541::Drive1541;
-use machine_commodore_1581::Drive1581;
 use serde::Serialize;
 use serde_json::json;
 

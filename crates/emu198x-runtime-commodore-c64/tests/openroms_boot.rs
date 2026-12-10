@@ -17,10 +17,10 @@
 
 use std::path::PathBuf;
 
+use emu198x_runtime_commodore_c64::{C64Runtime, Model};
 use emu198x_shell::{
     HostIo, MachineCore, MachineTime, NullAudioSink, NullFrameSink, NullTraceSink,
 };
-use runtime_commodore_c64::{C64Runtime, Model};
 
 fn null_host() -> HostIo<'static> {
     HostIo {
@@ -41,7 +41,7 @@ fn rom_dir() -> Option<PathBuf> {
 /// Screen RAM as text. Codes 1..=26 are the letters; 32..=63 coincide with
 /// ASCII, which covers the space, the digits and the full stop `READY.`
 /// ends on.
-fn screen_text(machine: &runtime_commodore_c64::C64) -> String {
+fn screen_text(machine: &emu198x_runtime_commodore_c64::C64) -> String {
     let mut out = String::with_capacity(25 * 41);
     for row in 0..25u16 {
         for col in 0..40u16 {

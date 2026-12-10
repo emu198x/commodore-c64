@@ -1,7 +1,7 @@
 //! Fixed configuration binding over the original family engine.
 use super::*;
 use crate::machine::SuperCpu;
-use common_commodore_iec::IecBus;
+use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
 use emu198x_mos_cia_6526::Cia6526;
 pub use emu198x_mos_sid_6581::Sid6581;

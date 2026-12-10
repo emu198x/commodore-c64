@@ -1,5 +1,5 @@
 use super::*;
-use common_commodore_c64::{C64 as Raw, C64Config, C64Model};
+use emu198x_common_commodore_c64::{C64 as Raw, C64Config, C64Model};
 fn roms() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     let mut k = vec![0xea; 0x2000];
     k[..8].copy_from_slice(&[0xa9, 0x42, 0x8d, 0, 4, 0x4c, 5, 0xe0]);

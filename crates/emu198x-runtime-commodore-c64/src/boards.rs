@@ -1,47 +1,51 @@
 //! Fixed-owner dispatch for the existing generic family runtime.
-use common_commodore_c64::board::Sid6581;
-use common_commodore_c64::machine::SuperCpu;
-use common_commodore_c64::*;
-use common_commodore_c128::Z80;
-use common_commodore_c128::{C128Model, C128Roms, RomError};
-use common_commodore_iec::IecBus;
+use emu198x_common_commodore_c64::board::Sid6581;
+use emu198x_common_commodore_c64::machine::SuperCpu;
+use emu198x_common_commodore_c64::*;
+use emu198x_common_commodore_c128::Z80;
+use emu198x_common_commodore_c128::{C128Model, C128Roms, RomError};
+use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
 use emu198x_mos_cia_6526::Cia6526;
 use emu198x_mos_vic_ii::Vic;
 #[derive(Clone)]
 pub enum C64 {
-    PalBreadbin(Box<machine_commodore_c64_pal_breadbin::C64>),
-    NtscBreadbin(Box<machine_commodore_c64_ntsc_breadbin::C64>),
-    PalC64c(Box<machine_commodore_c64c_pal::C64>),
-    NtscC64c(Box<machine_commodore_c64c_ntsc::C64>),
+    PalBreadbin(Box<emu198x_machine_commodore_c64_pal_breadbin::C64>),
+    NtscBreadbin(Box<emu198x_machine_commodore_c64_ntsc_breadbin::C64>),
+    PalC64c(Box<emu198x_machine_commodore_c64c_pal::C64>),
+    NtscC64c(Box<emu198x_machine_commodore_c64c_ntsc::C64>),
 }
 impl C64 {
     pub fn new(config: C64Config<'_>) -> Result<Self, MemoryInitError> {
         Ok(match config.model {
-            C64Model::PalBreadbin => {
-                Self::PalBreadbin(Box::new(machine_commodore_c64_pal_breadbin::C64::new(
+            C64Model::PalBreadbin => Self::PalBreadbin(Box::new(
+                emu198x_machine_commodore_c64_pal_breadbin::C64::new(
+                    config.kernal_rom,
+                    config.basic_rom,
+                    config.character_rom,
+                )?,
+            )),
+            C64Model::NtscBreadbin => Self::NtscBreadbin(Box::new(
+                emu198x_machine_commodore_c64_ntsc_breadbin::C64::new(
+                    config.kernal_rom,
+                    config.basic_rom,
+                    config.character_rom,
+                )?,
+            )),
+            C64Model::PalC64c => {
+                Self::PalC64c(Box::new(emu198x_machine_commodore_c64c_pal::C64::new(
                     config.kernal_rom,
                     config.basic_rom,
                     config.character_rom,
                 )?))
             }
-            C64Model::NtscBreadbin => {
-                Self::NtscBreadbin(Box::new(machine_commodore_c64_ntsc_breadbin::C64::new(
+            C64Model::NtscC64c => {
+                Self::NtscC64c(Box::new(emu198x_machine_commodore_c64c_ntsc::C64::new(
                     config.kernal_rom,
                     config.basic_rom,
                     config.character_rom,
                 )?))
             }
-            C64Model::PalC64c => Self::PalC64c(Box::new(machine_commodore_c64c_pal::C64::new(
-                config.kernal_rom,
-                config.basic_rom,
-                config.character_rom,
-            )?)),
-            C64Model::NtscC64c => Self::NtscC64c(Box::new(machine_commodore_c64c_ntsc::C64::new(
-                config.kernal_rom,
-                config.basic_rom,
-                config.character_rom,
-            )?)),
         })
     }
     pub fn model(&self) -> C64Model {
@@ -556,7 +560,7 @@ impl C64 {
             Self::NtscC64c(m) => m.detach_ultimate_uci(),
         }
     }
-    pub fn ultimate_uci(&self) -> Option<&common_commodore_c64::board::UltimateUciNet> {
+    pub fn ultimate_uci(&self) -> Option<&emu198x_common_commodore_c64::board::UltimateUciNet> {
         match self {
             Self::PalBreadbin(m) => m.ultimate_uci(),
             Self::NtscBreadbin(m) => m.ultimate_uci(),
@@ -807,19 +811,23 @@ impl C64 {
 }
 #[derive(Clone)]
 pub enum C128 {
-    Pal(Box<machine_commodore_c128_pal::C128>),
-    Ntsc(Box<machine_commodore_c128_ntsc::C128>),
+    Pal(Box<emu198x_machine_commodore_c128_pal::C128>),
+    Ntsc(Box<emu198x_machine_commodore_c128_ntsc::C128>),
 }
 impl C128 {
-    pub const VDC_WIDTH: usize = common_commodore_c128::C128::VDC_WIDTH;
-    pub const VDC_HEIGHT: usize = common_commodore_c128::C128::VDC_HEIGHT;
+    pub const VDC_WIDTH: usize = emu198x_common_commodore_c128::C128::VDC_WIDTH;
+    pub const VDC_HEIGHT: usize = emu198x_common_commodore_c128::C128::VDC_HEIGHT;
     pub fn with_model(roms: &C128Roms<'_>, model: C128Model) -> Result<Self, RomError> {
         Ok(match model {
-            C128Model::Pal => Self::Pal(Box::new(machine_commodore_c128_pal::C128::new(roms)?)),
-            C128Model::Ntsc => Self::Ntsc(Box::new(machine_commodore_c128_ntsc::C128::new(roms)?)),
+            C128Model::Pal => Self::Pal(Box::new(emu198x_machine_commodore_c128_pal::C128::new(
+                roms,
+            )?)),
+            C128Model::Ntsc => Self::Ntsc(Box::new(
+                emu198x_machine_commodore_c128_ntsc::C128::new(roms)?,
+            )),
         })
     }
-    pub fn snapshot_state(&self) -> common_commodore_c128::C128 {
+    pub fn snapshot_state(&self) -> emu198x_common_commodore_c128::C128 {
         match self {
             Self::Pal(m) => m.snapshot_state(),
             Self::Ntsc(m) => m.snapshot_state(),
@@ -827,18 +835,18 @@ impl C128 {
     }
     pub fn restore_snapshot_state(
         &mut self,
-        state: common_commodore_c128::C128,
+        state: emu198x_common_commodore_c128::C128,
     ) -> Result<(), String> {
         if state.model() != self.model() {
             return Err("C128 snapshot model does not match selected board".into());
         }
         *self = match self.model() {
-            C128Model::Pal => Self::Pal(Box::new(machine_commodore_c128_pal::C128::from_state(
-                state,
-            )?)),
-            C128Model::Ntsc => Self::Ntsc(Box::new(machine_commodore_c128_ntsc::C128::from_state(
-                state,
-            )?)),
+            C128Model::Pal => Self::Pal(Box::new(
+                emu198x_machine_commodore_c128_pal::C128::from_state(state)?,
+            )),
+            C128Model::Ntsc => Self::Ntsc(Box::new(
+                emu198x_machine_commodore_c128_ntsc::C128::from_state(state)?,
+            )),
         };
         Ok(())
     }

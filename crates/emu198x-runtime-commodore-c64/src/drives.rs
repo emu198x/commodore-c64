@@ -10,11 +10,11 @@
 //! forwards the runtime-facing calls, so it does not reintroduce a shared
 //! CPU-bus trait (see `RULES.md`).
 
-use common_commodore_iec::IecBus;
+use emu198x_common_commodore_iec::IecBus;
+use emu198x_machine_commodore_1541::{Drive1541, Drive1541Config, Drive1541Snapshot};
+use emu198x_machine_commodore_1571::{Drive1571, Drive1571Config, Drive1571Snapshot};
+use emu198x_machine_commodore_1581::{Drive1581, Drive1581Config, Drive1581Snapshot};
 use format198x_commodore_c64_g64::{G64_SIGNATURE, G71_SIGNATURE};
-use machine_commodore_1541::{Drive1541, Drive1541Config, Drive1541Snapshot};
-use machine_commodore_1571::{Drive1571, Drive1571Config, Drive1571Snapshot};
-use machine_commodore_1581::{Drive1581, Drive1581Config, Drive1581Snapshot};
 use serde::{Deserialize, Serialize};
 
 /// A standard double-sided `D71` image is a `D64` per side; these are the two
@@ -109,9 +109,9 @@ impl IecDrive {
     #[must_use]
     pub(crate) const fn cpu_hz(&self) -> u64 {
         match self {
-            Self::C1541(_) => machine_commodore_1541::DRIVE1541_CPU_HZ,
-            Self::C1571(_) => machine_commodore_1571::DRIVE1571_CPU_HZ,
-            Self::C1581(_) => machine_commodore_1581::DRIVE1581_CPU_HZ,
+            Self::C1541(_) => emu198x_machine_commodore_1541::DRIVE1541_CPU_HZ,
+            Self::C1571(_) => emu198x_machine_commodore_1571::DRIVE1571_CPU_HZ,
+            Self::C1581(_) => emu198x_machine_commodore_1581::DRIVE1581_CPU_HZ,
         }
     }
 

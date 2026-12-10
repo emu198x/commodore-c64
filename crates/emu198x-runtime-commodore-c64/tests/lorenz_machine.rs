@@ -41,8 +41,8 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::PathBuf;
 
-use common_commodore_c64::{C64Config, C64Model};
-use runtime_commodore_c64::C64;
+use emu198x_common_commodore_c64::{C64Config, C64Model};
+use emu198x_runtime_commodore_c64::C64;
 
 // ---- Trap addresses -------------------------------------------------------
 //
@@ -336,7 +336,7 @@ fn lorenz_dir() -> Option<PathBuf> {
         candidates.push(PathBuf::from(dir));
     }
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    // crates/runtime-commodore-c64 → repo → 198x
+    // crates/emu198x-runtime-commodore-c64 → repo → 198x
     candidates.push(manifest.join("../../../assets/test-suites/vice/bin"));
     candidates.push(manifest.join("../../test-data/commodore/c64/lorenz"));
     candidates.into_iter().find(|p| p.join("irq").is_file())

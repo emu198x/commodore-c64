@@ -3,7 +3,7 @@
 //! `#[ignore]`d: needs the ROM staged at
 //! `~/.emu198x/roms/commodore-c64/1571.rom`. Run with:
 //!
-//!     cargo test -p machine-commodore-1571 --test boot_smoke -- --ignored --nocapture
+//!     cargo test -p emu198x-machine-commodore-1571 --test boot_smoke -- --ignored --nocapture
 //!
 //! Boots the drive standalone (no IEC bus) and reports where the CPU settles.
 //! A healthy drive reaches a small idle-loop PC range; a hang on peripheral
@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use machine_commodore_1571::{Drive1571, Drive1571Config};
+use emu198x_machine_commodore_1571::{Drive1571, Drive1571Config};
 
 fn rom_path() -> PathBuf {
     let home = std::env::var_os("HOME")

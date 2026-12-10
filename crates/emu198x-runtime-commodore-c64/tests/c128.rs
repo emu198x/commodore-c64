@@ -5,19 +5,19 @@
 //! EMU198X_C128_ROM_DIR, as the machine crate's own boot tests do.
 //!
 //! ```text
-//! EMU198X_C128_ROM_DIR=... cargo test --release -p runtime-commodore-c64 --test c128 -- --ignored
+//! EMU198X_C128_ROM_DIR=... cargo test --release -p emu198x-runtime-commodore-c64 --test c128 -- --ignored
 //! ```
 
 use std::path::PathBuf;
 
+use emu198x_runtime_commodore_c64::{
+    AsC64Runtime, C64RuntimeKind, C64SessionQueryProvider, C64Variant, C128Model, C128Runtime,
+    Model, type_string,
+};
 use emu198x_shell::{
     FamilyRuntime, FirmwareImage, FirmwareSet, FramePacket, FrameSink, HeadlessSession, HostIo,
     LoaderError, MachineCore, MachineError, MachineTime, MediaImage, MediaKind, MediaSet,
     NullAudioSink, NullTraceSink, ResetKind, SessionQueryProvider,
-};
-use runtime_commodore_c64::{
-    AsC64Runtime, C64RuntimeKind, C64SessionQueryProvider, C64Variant, C128Model, C128Runtime,
-    Model, type_string,
 };
 use serde_json::json;
 
@@ -105,7 +105,7 @@ fn the_80_column_screen_replaces_the_vic_picture_when_chosen() {
 
 #[test]
 fn a_c64_ignores_a_request_for_a_second_screen() {
-    let mut c64 = runtime_commodore_c64::C64Runtime::blank(Model::C64PalBreadbin);
+    let mut c64 = emu198x_runtime_commodore_c64::C64Runtime::blank(Model::C64PalBreadbin);
     c64.set_alternate_screen(true);
     assert!(!c64.alternate_screen());
 }
@@ -156,7 +156,7 @@ fn a_c128_snapshot_resumes_in_lockstep_and_refuses_a_c64() {
         restored.snapshot().expect("snapshot"),
         c128.snapshot().expect("snapshot")
     );
-    let mut c64 = runtime_commodore_c64::C64Runtime::blank(Model::C64PalBreadbin);
+    let mut c64 = emu198x_runtime_commodore_c64::C64Runtime::blank(Model::C64PalBreadbin);
     assert!(
         c64.restore(&bytes).is_err(),
         "a C128 snapshot is not a C64's"

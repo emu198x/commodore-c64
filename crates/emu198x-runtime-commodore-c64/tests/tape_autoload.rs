@@ -6,14 +6,14 @@
 
 mod common;
 
-use common_commodore_c64::timing::TIMING_PAL_BREADBIN;
-use emu198x_shell::{
-    HeadlessSession, InputEvent, MediaImage, MediaKind, MediaSet, read_media_asset,
-};
-use runtime_commodore_c64::{
+use emu198x_common_commodore_c64::timing::TIMING_PAL_BREADBIN;
+use emu198x_runtime_commodore_c64::{
     C64Runtime, C64SessionQueryProvider, DEFAULT_TAPE_AUTOLOAD_BOOT_FRAMES,
     DEFAULT_TAPE_AUTOLOAD_SLOT, DEFAULT_TAPE_AUTOLOAD_WAIT_FRAMES, Model, autoload_basic_tape,
     autoload_basic_tape_on,
+};
+use emu198x_shell::{
+    HeadlessSession, InputEvent, MediaImage, MediaKind, MediaSet, read_media_asset,
 };
 
 use common::{

@@ -8,7 +8,7 @@
 //! Coverage today: the 1581 attaches, coexists with a 1541, mounts a D81, and
 //! boots the real DOS ROM to its serial idle loop over the interleaved bus.
 //! The C64→1581 serial LOAD handshake (the ATN acknowledge) works — it was
-//! fixed by the 1581's `data | cpu_bus` DATA fold in `common-commodore-iec`
+//! fixed by the 1581's `data | cpu_bus` DATA fold in `emu198x-common-commodore-iec`
 //! (`write_drive_port_b_1581`, distinct from the 1541's `~data ^ cpu_bus`) —
 //! and is asserted end to end by the `empire-1581-load` catalogue entry, which
 //! drives `LOAD"*",9,1` to LOADING over the bus. Background:
@@ -16,9 +16,9 @@
 
 mod common;
 
-use common_commodore_c64::timing::TIMING_PAL_BREADBIN;
+use emu198x_common_commodore_c64::timing::TIMING_PAL_BREADBIN;
+use emu198x_runtime_commodore_c64::{C64Runtime, C64SessionQueryProvider, Model};
 use emu198x_shell::{HeadlessSession, MediaImage, MediaKind, MediaSet, read_media_asset};
-use runtime_commodore_c64::{C64Runtime, C64SessionQueryProvider, Model};
 
 use common::{local_batman_d81_zip, local_rom_firmware_with_both_drives};
 

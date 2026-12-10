@@ -16,10 +16,10 @@
 use std::error::Error;
 use std::path::PathBuf;
 
+use emu198x_runtime_commodore_c64::{C64Runtime, Model};
 use emu198x_shell::{
     HostIo, MachineCore, MachineTime, NullAudioSink, NullFrameSink, NullTraceSink,
 };
-use runtime_commodore_c64::{C64Runtime, Model};
 
 const KERNAL_SIZE: usize = 0x2000;
 const BASIC_SIZE: usize = 0x2000;

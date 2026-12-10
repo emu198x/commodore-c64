@@ -16,9 +16,9 @@
 //! own methods.
 
 use crate::boards::C64;
-use common_commodore_c64::timing::C64Timing;
-use common_commodore_c64::{C64Config, C64Snapshot, KeyboardMatrix};
-use common_commodore_iec::IecBus;
+use emu198x_common_commodore_c64::timing::C64Timing;
+use emu198x_common_commodore_c64::{C64Config, C64Snapshot, KeyboardMatrix};
+use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
 use emu198x_mos_cia_6526::Cia6526;
 use emu198x_mos_vic_ii::Vic;

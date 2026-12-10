@@ -3,10 +3,10 @@
 mod common;
 
 use emu198x_mos_vic_ii::palette::PALETTE;
+use emu198x_runtime_commodore_c64::{C64Runtime, Model};
 use emu198x_shell::{
     HostIo, MachineCore, MachineError, MachineTime, NullAudioSink, NullTraceSink, ResetKind,
 };
-use runtime_commodore_c64::{C64Runtime, Model};
 
 use common::{FrameCollector, blank_firmware, blank_firmware_with_drive};
 
@@ -465,7 +465,7 @@ fn snapshot_round_trip_preserves_queued_sid_samples() {
 
 #[test]
 fn runtime_drains_sid_voice_buffers_at_frame_boundary() {
-    use common_commodore_c64::TIMING_PAL_BREADBIN;
+    use emu198x_common_commodore_c64::TIMING_PAL_BREADBIN;
 
     let mut runtime = C64Runtime::from_firmware(Model::C64PalBreadbin, &blank_firmware())
         .expect("blank C64 firmware should construct a runtime");

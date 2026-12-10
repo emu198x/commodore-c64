@@ -6,15 +6,15 @@
 
 mod common;
 
-use common_commodore_c64::timing::TIMING_PAL_BREADBIN;
-use emu198x_shell::{
-    HeadlessSession, MachineCore, MediaImage, MediaKind, MediaSet, SessionQueryProvider,
-    read_media_asset,
-};
-use runtime_commodore_c64::{
+use emu198x_common_commodore_c64::timing::TIMING_PAL_BREADBIN;
+use emu198x_runtime_commodore_c64::{
     C64Runtime, C64SessionQueryProvider, DEFAULT_DISK_AUTOLOAD_SLOT,
     DEFAULT_DISK_AUTOLOAD_WAIT_FRAMES, DEFAULT_TAPE_AUTOLOAD_BOOT_FRAMES, Model,
     autoload_basic_disk, autoload_basic_disk_and_run,
+};
+use emu198x_shell::{
+    HeadlessSession, MachineCore, MediaImage, MediaKind, MediaSet, SessionQueryProvider,
+    read_media_asset,
 };
 use serde_json::json;
 

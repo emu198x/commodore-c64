@@ -10,9 +10,9 @@
 
 mod common;
 
-use common_commodore_c64::timing::TIMING_PAL_BREADBIN;
+use emu198x_common_commodore_c64::timing::TIMING_PAL_BREADBIN;
+use emu198x_runtime_commodore_c64::{C64Runtime, C64SessionQueryProvider, DriveKind, Model};
 use emu198x_shell::{HeadlessSession, MachineCore, MachineError};
-use runtime_commodore_c64::{C64Runtime, C64SessionQueryProvider, DriveKind, Model};
 
 use common::{
     blank_firmware_with_drive, local_rom_firmware_with_all_drives, local_rom_firmware_with_drive,

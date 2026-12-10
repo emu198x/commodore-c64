@@ -5,7 +5,7 @@
 //! `MachineCore::snapshot` and `MachineCore::restore` are thin
 //! delegators that call into [`encode`] and [`decode`].
 
-use common_commodore_iec::IecBus;
+use emu198x_common_commodore_iec::IecBus;
 use emu198x_shell::{MachineError, MachineTime};
 use serde::{Deserialize, Serialize};
 
@@ -224,7 +224,7 @@ mod board_payload_tests {
                     continue;
                 }
                 let other = C64Runtime::blank(foreign);
-                let mut envelope: SnapshotEnvelopeV13<common_commodore_c64::C64Snapshot> =
+                let mut envelope: SnapshotEnvelopeV13<emu198x_common_commodore_c64::C64Snapshot> =
                     postcard::from_bytes(&before).expect("envelope");
                 envelope.machine = other.machine().snapshot_state();
                 envelope.time = MachineTime::new(1234);
@@ -244,7 +244,7 @@ mod board_payload_tests {
                     continue;
                 }
                 let other = C128Runtime::blank(foreign);
-                let mut envelope: SnapshotEnvelopeV13<common_commodore_c128::C128> =
+                let mut envelope: SnapshotEnvelopeV13<emu198x_common_commodore_c128::C128> =
                     postcard::from_bytes(&before).expect("envelope");
                 envelope.machine = other.machine().snapshot_state();
                 envelope.time = MachineTime::new(1234);

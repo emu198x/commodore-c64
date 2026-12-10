@@ -14,8 +14,8 @@
 mod mmu;
 mod vdc;
 
-use common_commodore_c64::KeyboardMatrix;
-use common_commodore_c64::{C64Timing, TIMING_NTSC_BREADBIN, TIMING_PAL_BREADBIN};
+use emu198x_common_commodore_c64::KeyboardMatrix;
+use emu198x_common_commodore_c64::{C64Timing, TIMING_NTSC_BREADBIN, TIMING_PAL_BREADBIN};
 use emu198x_mos_6502::M6502;
 use emu198x_mos_cia_6526::{Cia6526, CiaModel};
 use emu198x_mos_sid_6581::Sid6581;

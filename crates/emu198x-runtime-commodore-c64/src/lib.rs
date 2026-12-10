@@ -30,7 +30,7 @@ pub use c128::{C128RomSet, C128Runtime};
 pub use drives::{DriveKind, IecDrive};
 // Re-exported so a host can drive the user port without naming the
 // machine-neutral modem crate directly.
-pub use common_commodore_c64::{AudioControls, SidChannel};
+pub use emu198x_common_commodore_c64::{AudioControls, SidChannel};
 pub use emu198x_esp_at_modem::{BitBangSerial, EspAtModem, EspAtTcpBridge};
 pub use family_runtime::{AsC64Runtime, C64RuntimeKind, C64Variant};
 pub use input::{key_name_is_valid, keys_for_char};

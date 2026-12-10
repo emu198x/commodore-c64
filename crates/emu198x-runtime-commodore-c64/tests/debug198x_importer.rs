@@ -23,9 +23,9 @@
 //! a real `asm198x --dialect acme --prg --debug` run, not hand-authored, so the
 //! reader is tested against what the writer actually emits.
 
+use emu198x_runtime_commodore_c64::{C64Runtime, C64SessionQueryProvider, Model};
 use emu198x_shell::debug_info::DebugSymbols;
 use emu198x_shell::{HeadlessSession, MachineCore, ScriptObservation, ScriptStep};
-use runtime_commodore_c64::{C64Runtime, C64SessionQueryProvider, Model};
 
 const KERNAL_ROM_SIZE: usize = 0x2000;
 const BASIC_ROM_SIZE: usize = 0x2000;

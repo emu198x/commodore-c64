@@ -18,9 +18,9 @@ mod common;
 
 use std::collections::BTreeSet;
 
-use common_commodore_c64::timing::TIMING_PAL_BREADBIN;
+use emu198x_common_commodore_c64::timing::TIMING_PAL_BREADBIN;
+use emu198x_runtime_commodore_c64::{C64Runtime, C64SessionQueryProvider, Model, type_string};
 use emu198x_shell::{HeadlessSession, InputEvent, MediaImage, MediaKind, MediaSet};
-use runtime_commodore_c64::{C64Runtime, C64SessionQueryProvider, Model, type_string};
 
 use common::local_rom_firmware_with_1581_only;
 
@@ -32,7 +32,7 @@ const D81_LEN: usize = 80 * 40 * 256;
 
 /// Decodes the drive-side CIA Port B *input* latch into (DATA, CLK, ATN) line
 /// levels (1 = released high, 0 = pulled low). PB0 DATA-in, PB2 CLK-in, PB7
-/// ATN-in (see `machine-commodore-1581::apply_drive_inputs`).
+/// ATN-in (see `emu198x-machine-commodore-1581::apply_drive_inputs`).
 fn drive_inputs(pb_in: u8) -> (u8, u8, u8) {
     (pb_in & 0x01, (pb_in >> 2) & 0x01, (pb_in >> 7) & 0x01)
 }

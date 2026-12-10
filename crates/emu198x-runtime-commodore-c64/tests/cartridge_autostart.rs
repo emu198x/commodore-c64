@@ -14,11 +14,11 @@
 use std::error::Error;
 use std::path::PathBuf;
 
+use emu198x_runtime_commodore_c64::{C64Runtime, Model};
 use emu198x_shell::{
     HostIo, MachineCore, MachineTime, MediaImage, MediaKind, MediaSet, NullAudioSink,
     NullFrameSink, NullTraceSink, ResetKind,
 };
-use runtime_commodore_c64::{C64Runtime, Model};
 
 fn null_host() -> HostIo<'static> {
     HostIo {

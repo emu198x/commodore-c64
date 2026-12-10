@@ -30,12 +30,12 @@ const C64_STACK_SOURCE_ROOTS: &[&str] = &[
     "crates/emu198x-mos-vic-ii/src",
     "crates/emu198x-mos-sid-6581/src",
     "crates/emu198x-mos-cia-6526/src",
-    "crates/common-commodore-c64/src",
-    "crates/common-commodore-iec/src",
-    "crates/machine-commodore-1541/src",
-    "crates/machine-commodore-1571/src",
-    "crates/machine-commodore-1581/src",
-    "crates/runtime-commodore-c64/src",
+    "crates/emu198x-common-commodore-c64/src",
+    "crates/emu198x-common-commodore-iec/src",
+    "crates/emu198x-machine-commodore-1541/src",
+    "crates/emu198x-machine-commodore-1571/src",
+    "crates/emu198x-machine-commodore-1581/src",
+    "crates/emu198x-runtime-commodore-c64/src",
 ];
 
 #[cfg(test)]

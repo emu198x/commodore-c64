@@ -9,11 +9,11 @@
 use std::fs;
 use std::path::PathBuf;
 
+use emu198x_runtime_commodore_c64::{C64Runtime, C64SessionQueryProvider};
 use emu198x_shell::{
     AudioPacket, AudioSink, FirmwareImage, FirmwareSet, FramePacket, FrameSink, HeadlessSession,
     InputEvent, MachineError, MachineTime, PixelFormat,
 };
-use runtime_commodore_c64::{C64Runtime, C64SessionQueryProvider};
 
 pub const KERNAL_ROM_SIZE: usize = 0x2000;
 pub const BASIC_ROM_SIZE: usize = 0x2000;

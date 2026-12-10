@@ -1,5 +1,5 @@
 use super::*;
-use common_commodore_c128::{C128 as Raw, C128Model, C128Roms};
+use emu198x_common_commodore_c128::{C128 as Raw, C128Model, C128Roms};
 fn roms() -> (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) {
     let mut k = vec![0xea; 0x4000];
     k[0x1000..0x1009].copy_from_slice(&[1, 5, 0xd5, 0x3e, 1, 0xed, 0x79, 0x18, 0xfe]);

@@ -8,15 +8,15 @@
 
 mod common;
 
-use common_commodore_c64::timing::TIMING_PAL_BREADBIN;
-use emu198x_shell::{
-    ControlCommand, HeadlessSession, MediaImage, MediaKind, MediaSet, MediaTransportAction,
-    MediaTransportCommand,
-};
-use runtime_commodore_c64::{
+use emu198x_common_commodore_c64::timing::TIMING_PAL_BREADBIN;
+use emu198x_runtime_commodore_c64::{
     C64Runtime, C64SessionQueryProvider, DEFAULT_TAPE_AUTOLOAD_BOOT_FRAMES,
     DEFAULT_TAPE_AUTOLOAD_SLOT, DEFAULT_TAPE_AUTOLOAD_WAIT_FRAMES, Model, autoload_basic_tape,
     type_string,
+};
+use emu198x_shell::{
+    ControlCommand, HeadlessSession, MediaImage, MediaKind, MediaSet, MediaTransportAction,
+    MediaTransportCommand,
 };
 
 use common::{local_rom_firmware, screen_text_lines, wait_for_screen_line_contains};

@@ -12,12 +12,12 @@
 //! It now also includes the first read-only D64-backed GCR/rotation layer the
 //! DOS ROM needs for honest disk reads.
 
-use common_commodore_drive_gcr::{
+use emu198x_common_commodore_drive_gcr::{
     DriveGeometry, DriveImageFormat, GcrRotationEngine, GcrSurface, RotationContext, RotationState,
     gcr_read_sector_from_raw_track,
 };
-use common_commodore_iec::IecBus;
-use common_commodore_iec_drive::{BoardState, IecDriveBoard};
+use emu198x_common_commodore_iec::IecBus;
+use emu198x_common_commodore_iec_drive::{BoardState, IecDriveBoard};
 use emu198x_mos_6502::{M6502, registers::FLAG_V};
 use emu198x_mos_via_6522::Via6522;
 use format198x_commodore_c64_d64::{
@@ -1065,11 +1065,11 @@ mod tests {
         Drive1541, Drive1541Config, Drive1541InitError, IO_TRACE_LIMIT, RAM_SIZE, ROM_SIZE,
         build_track_data, d64_file_type_name, gcr_read_sector_from_raw_track,
     };
-    use common_commodore_drive_gcr::{
+    use emu198x_common_commodore_drive_gcr::{
         GcrSurface, MAX_HEAD_POSITION, TRACK_SLOT_COUNT, track_slot_index,
     };
-    use common_commodore_iec::IecBus;
-    use common_commodore_iec_drive::DEFAULT_DEVICE_NUMBER;
+    use emu198x_common_commodore_iec::IecBus;
+    use emu198x_common_commodore_iec_drive::DEFAULT_DEVICE_NUMBER;
     use format198x_commodore_c64_d64::{D64FileType, read_sector};
 
     const D64_STANDARD_SIZE: usize = 174_848;

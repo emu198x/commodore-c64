@@ -1,11 +1,11 @@
 use std::path::PathBuf;
 
-use common_commodore_c64::TIMING_PAL_BREADBIN;
+use emu198x_common_commodore_c64::TIMING_PAL_BREADBIN;
+use emu198x_runtime_commodore_c64::file_loader::load_host_file;
+use emu198x_runtime_commodore_c64::load_basic_source;
+use emu198x_runtime_commodore_c64::type_string;
+use emu198x_runtime_commodore_c64::{C64Runtime, C64SessionQueryProvider, Model};
 use emu198x_shell::HeadlessSession;
-use runtime_commodore_c64::file_loader::load_host_file;
-use runtime_commodore_c64::load_basic_source;
-use runtime_commodore_c64::type_string;
-use runtime_commodore_c64::{C64Runtime, C64SessionQueryProvider, Model};
 
 #[test]
 #[ignore = "FIXTURE: requires genuine C64 ROMs; explicitly fails if unavailable"]

@@ -1,7 +1,7 @@
 //! Board-level C64 machine substrate.
 
-use common_commodore_c64::timing::C64Timing;
-use common_commodore_iec::IecBus;
+use emu198x_common_commodore_c64::timing::C64Timing;
+use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
 use emu198x_mos_cia_6526::Cia6526;
 use emu198x_mos_sid_6581::{AudioControls, Sid6581, SidChannel};
@@ -1562,8 +1562,8 @@ impl C64 {
 mod tests {
     use super::*;
     use crate::datasette::MOTOR_DELAY_CYCLES;
-    use common_commodore_iec::IecBus;
-    use machine_commodore_1541::{Drive1541, Drive1541Config};
+    use emu198x_common_commodore_iec::IecBus;
+    use emu198x_machine_commodore_1541::{Drive1541, Drive1541Config};
     use std::fs;
     use std::path::PathBuf;
 

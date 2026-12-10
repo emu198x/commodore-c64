@@ -8,10 +8,10 @@
 //!
 //! Runs ROM-free against `C64Runtime::blank`.
 
+use emu198x_runtime_commodore_c64::{C64Runtime, C64SessionQueryProvider, Model};
 use emu198x_shell::HeadlessSession;
 use emu198x_shell::mcp::{ToolContent, ToolRegistry};
 use emu198x_shell::mcp_tools::register_debug_tools;
-use runtime_commodore_c64::{C64Runtime, C64SessionQueryProvider, Model};
 use serde_json::{Value, json};
 
 type C64Session = HeadlessSession<C64Runtime, C64SessionQueryProvider>;

@@ -3,14 +3,16 @@
 
 mod common;
 
-use common_commodore_c64::timing::TIMING_PAL_BREADBIN;
+use emu198x_common_commodore_c64::timing::TIMING_PAL_BREADBIN;
+use emu198x_runtime_commodore_c64::{
+    C64Runtime, C64SessionQueryProvider, Model, SidChannel, file_loader,
+};
 use emu198x_shell::{
     AudioPacket, AudioSink, ControlCommand, FirmwareImage, FirmwareSet, HostIo, InputEvent,
     MachineCore, MachineError, MachineTime, MediaImage, MediaKind, MediaSet, MediaTransportAction,
     MediaTransportCommand, NullAudioSink, NullTraceSink, PixelFormat, ResetKind,
     SessionQueryProvider, StopReason, TraceEvent, TraceSink,
 };
-use runtime_commodore_c64::{C64Runtime, C64SessionQueryProvider, Model, SidChannel, file_loader};
 use serde_json::json;
 
 use common::{
@@ -360,7 +362,7 @@ fn machine_core_capabilities_match_profile() {
     let runtime = C64Runtime::from_firmware(Model::C64PalBreadbin, &blank_firmware())
         .expect("blank C64 firmware should construct a runtime");
     let caps = runtime.capabilities();
-    let profile = runtime_commodore_c64::profile_for(Model::C64PalBreadbin);
+    let profile = emu198x_runtime_commodore_c64::profile_for(Model::C64PalBreadbin);
     assert_eq!(caps, profile.capabilities);
 }
 

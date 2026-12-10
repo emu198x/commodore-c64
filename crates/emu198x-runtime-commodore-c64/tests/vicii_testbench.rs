@@ -17,13 +17,13 @@ mod common;
 use std::path::PathBuf;
 
 use common::local_rom_firmware;
-use common_commodore_c64::timing::{TIMING_NTSC_BREADBIN, TIMING_PAL_BREADBIN};
+use emu198x_common_commodore_c64::timing::{TIMING_NTSC_BREADBIN, TIMING_PAL_BREADBIN};
 use emu198x_mos_vic_ii::{FB_HEIGHT, FB_WIDTH};
-use emu198x_shell::HeadlessSession;
-use runtime_commodore_c64::{
+use emu198x_runtime_commodore_c64::{
     C64Runtime, C64SessionQueryProvider, DEFAULT_INTER_CHAR_FRAMES, DEFAULT_KEY_HOLD_FRAMES,
     DEFAULT_TYPE_SETTLE_FRAMES, Model, type_string,
 };
+use emu198x_shell::HeadlessSession;
 use sha2::{Digest, Sha256};
 
 /// The explicitly configured testbench, or the conventional per-user staging

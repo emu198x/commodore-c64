@@ -1,6 +1,6 @@
 //! Commodore 64 family profile catalogue.
 
-use common_commodore_c64::timing::{C64Timing, TIMING_NTSC_BREADBIN, TIMING_PAL_BREADBIN};
+use emu198x_common_commodore_c64::timing::{C64Timing, TIMING_NTSC_BREADBIN, TIMING_PAL_BREADBIN};
 use emu198x_shell::{
     CapabilitySet, ClockDesc, ClockRate, Family, FirmwareRequirement, FirmwareSource, MachineId,
     MachineProfile, MediaKind, MediaSlot, ProfileId, Region, WritebackPolicy, known_capability,
@@ -306,10 +306,10 @@ impl C128Model {
 
     /// The machine crate's model for this one.
     #[must_use]
-    pub const fn machine_model(self) -> common_commodore_c128::C128Model {
+    pub const fn machine_model(self) -> emu198x_common_commodore_c128::C128Model {
         match self {
-            Self::C128Pal => common_commodore_c128::C128Model::Pal,
-            Self::C128Ntsc => common_commodore_c128::C128Model::Ntsc,
+            Self::C128Pal => emu198x_common_commodore_c128::C128Model::Pal,
+            Self::C128Ntsc => emu198x_common_commodore_c128::C128Model::Ntsc,
         }
     }
 

@@ -13,9 +13,11 @@
 
 mod common;
 
-use common_commodore_c64::timing::TIMING_PAL_BREADBIN;
+use emu198x_common_commodore_c64::timing::TIMING_PAL_BREADBIN;
+use emu198x_runtime_commodore_c64::{
+    C64Runtime, C64SessionQueryProvider, DriveKind, Model, type_string,
+};
 use emu198x_shell::{HeadlessSession, MediaImage, MediaKind, MediaSet};
-use runtime_commodore_c64::{C64Runtime, C64SessionQueryProvider, DriveKind, Model, type_string};
 
 use common::{
     local_rom_firmware_with_all_drives, screen_text_lines, wait_for_screen_line_contains,

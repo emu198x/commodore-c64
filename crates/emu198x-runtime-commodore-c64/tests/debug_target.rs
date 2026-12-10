@@ -6,8 +6,8 @@
 //! Runs without ROMs: a zero-filled `C64Runtime::blank` is enough to exercise
 //! peek/poke/pc/disassemble/step on RAM.
 
+use emu198x_runtime_commodore_c64::{C64Runtime, Model};
 use emu198x_shell::MachineCore;
-use runtime_commodore_c64::{C64Runtime, Model};
 
 #[test]
 fn debug_surface_works_on_6502() {

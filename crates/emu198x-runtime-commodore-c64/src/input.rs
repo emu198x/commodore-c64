@@ -332,7 +332,7 @@ pub fn keys_for_char(ch: char) -> Option<Vec<&'static str>> {
 mod tests {
     use super::{apply_input_event, axis_to_pot8, canonical_control, machine_port, paddle_axis};
     use crate::boards::C64;
-    use common_commodore_c64::{C64Config, C64Model};
+    use emu198x_common_commodore_c64::{C64Config, C64Model};
     use emu198x_shell::InputEvent;
     use std::borrow::Cow;
 

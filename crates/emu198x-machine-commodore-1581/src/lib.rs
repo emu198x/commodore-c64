@@ -11,7 +11,7 @@
 //! Memory map and wiring follow VICE 3.10 (`src/drive/iec/{memiec,cia1581d,
 //! wd1770}.c`). The 8520 is modelled with the 6526 core, as VICE does.
 
-use common_commodore_iec::IecBus;
+use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
 use emu198x_mos_cia_6526::Cia6526;
 use emu198x_western_digital_wd1770::{Disk, Wd1770};

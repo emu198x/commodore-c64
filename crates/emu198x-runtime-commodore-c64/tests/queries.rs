@@ -6,13 +6,13 @@
 
 mod common;
 
-use common_commodore_c64::timing::TIMING_PAL_BREADBIN;
+use emu198x_common_commodore_c64::timing::TIMING_PAL_BREADBIN;
+use emu198x_runtime_commodore_c64::{C64Runtime, C64SessionQueryProvider, Model};
 use emu198x_shell::{
     ControlCommand, HostIo, MachineCore, MachineTime, MediaImage, MediaKind, MediaSet,
     MediaTransportAction, MediaTransportCommand, NullAudioSink, NullTraceSink, QueryError,
     SessionQueryProvider,
 };
-use runtime_commodore_c64::{C64Runtime, C64SessionQueryProvider, Model};
 use serde_json::json;
 
 use common::{

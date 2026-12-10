@@ -11,11 +11,11 @@ mod common;
 
 use std::path::PathBuf;
 
-use common_commodore_c64::timing::TIMING_PAL_BREADBIN;
-use emu198x_shell::{HeadlessSession, MediaImage, MediaKind, MediaSet, read_media_asset};
-use runtime_commodore_c64::{
+use emu198x_common_commodore_c64::timing::TIMING_PAL_BREADBIN;
+use emu198x_runtime_commodore_c64::{
     C64Runtime, C64SessionQueryProvider, DEFAULT_DISK_AUTOLOAD_SLOT, Model, autoload_basic_disk,
 };
+use emu198x_shell::{HeadlessSession, MediaImage, MediaKind, MediaSet, read_media_asset};
 
 use common::local_rom_firmware_with_drive;
 

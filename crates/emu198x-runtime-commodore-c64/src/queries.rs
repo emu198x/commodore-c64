@@ -12,7 +12,7 @@ use crate::runtime::{
     C64FamilyRuntime, C64Runtime, SCREEN_RAM_BASE, SCREEN_TEXT_HEIGHT, SCREEN_TEXT_WIDTH,
 };
 use crate::variants::C64FamilyMachine;
-use common_commodore_c64::machine::SuperCpu;
+use emu198x_common_commodore_c64::machine::SuperCpu;
 use emu198x_esp_at_modem::EspAtTcpBridge;
 
 /// Paths every machine in the family answers: its CPU, CIAs, VIC-II, the

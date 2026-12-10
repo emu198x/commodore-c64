@@ -22,7 +22,7 @@ pub use keyboard::KeyboardMatrix;
 pub use machine::{C64, C64Snapshot};
 pub use memory::{C64Memory, MemoryInitError};
 
-extern crate self as common_commodore_c64;
+extern crate self as emu198x_common_commodore_c64;
 pub mod timing;
 pub use timing::{C64Timing, FRAMEBUFFER_WIDTH, TIMING_NTSC_BREADBIN, TIMING_PAL_BREADBIN};
 pub mod board;

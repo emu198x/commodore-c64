@@ -1,7 +1,9 @@
 [package]
-name = "common-commodore-drive-gcr"
-version.workspace = true
-publish = false
+name = "emu198x-common-commodore-drive-gcr"
+# Published, and versioned on its own, since 2026-12-10, when its family
+# moved to its own repository
+# (decisions/workspace-shape.md, § Amendment 2026-11-02).
+version = "0.53.3"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
