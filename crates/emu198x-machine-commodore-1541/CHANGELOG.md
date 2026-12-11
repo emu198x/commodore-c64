@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.54.0](https://github.com/emu198x/commodore-c64/compare/emu198x-machine-commodore-1541-v0.53.3...emu198x-machine-commodore-1541-v0.54.0) - 2026-12-11
+
+### Fixed
+
+- *(c64)* [**breaking**] keep long gaps on a recorded tape instead of corrupting them
+
 ### Changed
 
 - First release under the `emu198x-machine-commodore-1541` name. Until now the crate was
