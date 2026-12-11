@@ -28,7 +28,10 @@ emu198x-peripheral-ultimate-uci-net = "0.1.1"
 postcard = { workspace = true }
 serde_json = { workspace = true }
 emu198x-esp-at-modem = "0.53.0"
-emu198x-machine-commodore-1541 = { path = "../emu198x-machine-commodore-1541", version = "0.54.0" }
+# Path only, so cargo drops it from the published manifest: the release
+# tool does not order crates by dev-dependencies, and a versioned one
+# must already be on crates.io when this crate is packaged.
+emu198x-machine-commodore-1541 = { path = "../emu198x-machine-commodore-1541" }
 
 [lints]
 workspace = true
