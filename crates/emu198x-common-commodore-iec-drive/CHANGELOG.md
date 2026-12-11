@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.53.4](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-iec-drive-v0.53.3...emu198x-common-commodore-iec-drive-v0.53.4) - 2026-12-11
+
+### Dependencies
+
+- updated the following local packages: emu198x-common-commodore-drive-gcr
+
 ### Changed
 
 - First release under the `emu198x-common-commodore-iec-drive` name. Until now the crate was
