@@ -48,7 +48,10 @@ impl Clone for UciSlot {
     }
 }
 
-type CpuBusCallback = Box<dyn FnMut(u64, &M6502) + Send + Sync>;
+// A callback can own mutable host state. Poison it on panic so a caller
+// that catches the unwind cannot silently reuse a partial trace. The
+// machine keeps its unwind-safety traits without restricting observers.
+type CpuBusCallback = Box<std::sync::Mutex<dyn FnMut(u64, &M6502) + Send + Sync>>;
 
 #[derive(Default)]
 struct CpuBusObserver(Option<CpuBusCallback>);
@@ -1046,12 +1049,12 @@ impl C64 {
 
     /// Observes CPU pins on each 6510 phi2 slot granted by the board.
     pub fn observe_cpu_bus(&mut self, observer: impl FnMut(u64, &M6502) + Send + Sync + 'static) {
-        self.cpu_bus_observer.0 = Some(Box::new(observer));
+        self.cpu_bus_observer.0 = Some(Box::new(std::sync::Mutex::new(observer)));
     }
 
     fn record_cpu_bus(&mut self) {
-        if let Some(observe) = &mut self.cpu_bus_observer.0 {
-            observe(self.phi2_cycles, &self.cpu);
+        if let Some(observe) = &self.cpu_bus_observer.0 {
+            observe.lock().expect("CPU bus observer panicked")(self.phi2_cycles, &self.cpu);
         }
     }
 
