@@ -56,6 +56,16 @@ impl C64 {
             Self::NtscC64c(m) => m.model(),
         }
     }
+    /// Adds a diagnostic observer to the active board's 6510 bus.
+    pub fn observe_cpu_bus(&mut self, observer: impl FnMut(u64, &M6502) + Send + Sync + 'static) {
+        match self {
+            Self::PalBreadbin(m) => m.observe_cpu_bus(observer),
+            Self::NtscBreadbin(m) => m.observe_cpu_bus(observer),
+            Self::PalC64c(m) => m.observe_cpu_bus(observer),
+            Self::NtscC64c(m) => m.observe_cpu_bus(observer),
+        }
+    }
+
     pub fn cpu(&self) -> &M6502 {
         match self {
             Self::PalBreadbin(m) => m.cpu(),

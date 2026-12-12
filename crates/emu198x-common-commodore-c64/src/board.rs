@@ -44,6 +44,10 @@ impl<B: Board> C64Core<B> {
     pub fn model(&self) -> C64Model {
         self.inner.model()
     }
+    /// Adds a diagnostic observer to the active board's CPU bus.
+    pub fn observe_cpu_bus(&mut self, observer: impl FnMut(u64, &M6502) + Send + Sync + 'static) {
+        self.inner.observe_cpu_bus(observer);
+    }
     /// Forward the original `C64::cpu` operation.
     pub fn cpu(&self) -> &M6502 {
         self.inner.cpu()
