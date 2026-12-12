@@ -48,6 +48,17 @@ impl Clone for UciSlot {
     }
 }
 
+type CpuBusCallback = Box<dyn FnMut(u64, &M6502) + Send + Sync>;
+
+#[derive(Default)]
+struct CpuBusObserver(Option<CpuBusCallback>);
+
+impl Clone for CpuBusObserver {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
 /// Fresh-workspace C64 machine substrate.
 #[derive(Clone)]
 pub struct C64 {
@@ -55,6 +66,7 @@ pub struct C64 {
     /// Ultimate Command Interface in the I/O2 window, when one is fitted. Its
     /// absence is what a detect routine reads as "no Ultimate here".
     uci: UciSlot,
+    cpu_bus_observer: CpuBusObserver,
     cpu: M6502,
     vic: Vic,
     cia1: Cia6526,
@@ -492,6 +504,7 @@ impl C64 {
 
         let mut machine = Self {
             uci: UciSlot(None),
+            cpu_bus_observer: CpuBusObserver::default(),
             model: config.model,
             cpu,
             vic,
@@ -1031,6 +1044,17 @@ impl C64 {
         self.refresh_datasette_port_lines();
     }
 
+    /// Observes CPU pins on each 6510 phi2 slot granted by the board.
+    pub fn observe_cpu_bus(&mut self, observer: impl FnMut(u64, &M6502) + Send + Sync + 'static) {
+        self.cpu_bus_observer.0 = Some(Box::new(observer));
+    }
+
+    fn record_cpu_bus(&mut self) {
+        if let Some(observe) = &mut self.cpu_bus_observer.0 {
+            observe(self.phi2_cycles, &self.cpu);
+        }
+    }
+
     /// Advances the board by one `phi2` cycle.
     ///
     /// Returns `true` when this tick completed a frame.
@@ -1056,6 +1080,7 @@ impl C64 {
             } else {
                 self.cpu_write(self.cpu.addr, self.cpu.data);
             }
+            self.record_cpu_bus();
             self.cpu.tick();
         }
         self.refresh_light_pen();
@@ -1097,6 +1122,7 @@ impl C64 {
             } else {
                 self.cpu_write_with_iec_bus(self.cpu.addr, self.cpu.data, bus);
             }
+            self.record_cpu_bus();
             self.cpu.tick();
         }
         self.refresh_light_pen();
