@@ -26,9 +26,11 @@ existing per-concern modules. Fixed owners expose the original register and
 peripheral operations but no replaceable whole-engine access.
 
 Profile IDs, firmware IDs, variant aliases and original version-22 wire bytes
-remain unchanged. Dispatch adds no serialized tag. C64 restore validates the
-serialized model and VIC/SID/CIA population, then stages validated memory
-before committing state in place. It retains the live Ultimate host interface,
+remained unchanged by the extraction. The baseline saves moved to version 23
+with the SID envelope fix; their pictures and sound did not change. Dispatch
+adds no serialized tag. C64 restore validates the serialized model and
+VIC/SID/CIA population, then stages validated memory before committing state
+in place. It retains the live Ultimate host interface,
 which an engine clone deliberately omits;
 C128 binding validates model, VIC-IIe, CIA/SID population, RAM and output
 geometry, then rehydrates the Z80 walker. A foreign board under an otherwise
