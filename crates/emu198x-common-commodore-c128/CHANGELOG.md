@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.54.0](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-c128-v0.53.6...emu198x-common-commodore-c128-v0.54.0) - 2026-12-15
+
+### Fixed
+
+- *(c64)* [**breaking**] silence a SID voice retriggered at sustain 15, as the chip does
+
 ## [0.53.6](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-c128-v0.53.5...emu198x-common-commodore-c128-v0.53.6) - 2026-12-12
 
 ### Dependencies
