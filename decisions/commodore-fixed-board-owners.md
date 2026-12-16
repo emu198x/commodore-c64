@@ -27,7 +27,8 @@ peripheral operations but no replaceable whole-engine access.
 
 Profile IDs, firmware IDs, variant aliases and original version-22 wire bytes
 remained unchanged by the extraction. The baseline saves moved to version 23
-with the SID envelope fix; their pictures and sound did not change. Dispatch
+with the SID envelope fix; their pictures and sound did not change. They moved
+to version 24 with the envelope's pipelines, which changed sound only. Dispatch
 adds no serialized tag. C64 restore validates the serialized model and
 VIC/SID/CIA population, then stages validated memory before committing state
 in place. It retains the live Ultimate host interface,

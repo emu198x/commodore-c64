@@ -78,6 +78,10 @@ use crate::variants::C64FamilyMachine;
 /// restore during the three-cycle bus handover could make the next matrix or
 /// sprite access valid at the wrong Phi2 phase.
 ///
+/// Version 24 adds each SID voice's envelope pipelines: the rate-counter
+/// match, exponential step, level step and gate change on their way, and the
+/// level ENV3 reads.
+///
 /// Version 23 adds each SID voice's envelope hold at zero: an attack step
 /// from $FF wraps the counter to $00, where it stays until the gate falls
 /// and rises again.
@@ -102,7 +106,7 @@ use crate::variants::C64FamilyMachine;
 /// Version 2 moved from the fixed 1541-plus-1581 pair to a per-port array of
 /// model-tagged drive snapshots (IEC devices 8–11), so a snapshot records
 /// whichever drive the user chose on each port.
-const SNAPSHOT_VERSION: u32 = 23;
+const SNAPSHOT_VERSION: u32 = 24;
 
 /// Persistable C64 runtime envelope. Wraps the machine's chip snapshot with the
 /// surrounding runtime context (model identifier, time, the live IEC bus state,
