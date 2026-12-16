@@ -150,7 +150,7 @@ fn check<M: C64FamilyMachine>(
     let saved = live.snapshot().expect("save");
     let output = continuation(&mut live);
     let root =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-data/commodore/board-split-v23");
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-data/commodore/board-split-v24");
     if std::env::var_os("EMU198X_COMMODORE_CAPTURE").is_some() {
         std::fs::create_dir_all(&root).expect("root");
         for (suffix, data) in [("state", &saved), ("output", &output)] {
@@ -190,7 +190,7 @@ fn check<M: C64FamilyMachine>(
     );
 }
 #[test]
-fn original_v23_states_and_first_three_native_fields_remain_exact() {
+fn original_v24_states_and_first_three_native_fields_remain_exact() {
     for m in Model::ALL {
         check(m.model_id(), c64(m), c64(m));
     }
