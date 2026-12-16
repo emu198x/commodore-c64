@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.56.0](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.55.0...emu198x-runtime-commodore-c64-v0.56.0) - 2026-12-16
+
+### Fixed
+
+- *(c64)* [**breaking**] let some SID voices survive a quick retrigger at sustain 15
+
 ## [0.55.0](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.54.2...emu198x-runtime-commodore-c64-v0.55.0) - 2026-12-15
 
 ### Fixed
