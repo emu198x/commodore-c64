@@ -641,11 +641,11 @@ fn restore_rejects_old_schema_before_decoding_its_payload() {
     let mut runtime = C64Runtime::from_firmware(Model::C64PalBreadbin, &blank_firmware())
         .expect("blank C64 firmware should construct a runtime");
     let err = runtime
-        .restore(&[23])
-        .expect_err("version 23 snapshot should be rejected before payload decode");
+        .restore(&[24])
+        .expect_err("version 24 snapshot should be rejected before payload decode");
     assert!(
         matches!(err, MachineError::InvalidSnapshot { ref reason }
-            if reason == "unsupported snapshot version 23; expected 24"),
+            if reason == "unsupported snapshot version 24; expected 25"),
         "unexpected error variant: {err:?}",
     );
 }

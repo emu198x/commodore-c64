@@ -18,7 +18,7 @@ emu198x-mos-6502 = "0.6.1"
 emu198x-wdc-65c816 = "0.1.0"
 emu198x-mos-cia-6526 = "0.1.0"
 emu198x-mos-sid-6581 = "0.11.0"
-emu198x-mos-vic-ii = "0.1.0"
+emu198x-mos-vic-ii = "0.1.2"
 serde = { workspace = true }
 thiserror = { workspace = true }
 

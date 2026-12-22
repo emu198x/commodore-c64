@@ -648,11 +648,11 @@ impl C128 {
         }
     }
 
-    /// Colour RAM keeps four bits; the top four are whatever the VIC last
-    /// drove onto the bus.
+    /// Colour RAM keeps four bits; the top four are the byte the VIC fetched
+    /// in the Phi1 half of this cycle.
     fn colour_read(&self, addr: u16) -> u8 {
         let index = self.memory.colour_bank_cpu() + usize::from(addr & 0x3FF);
-        self.memory.colour[index] | (self.vic.last_bus_data() & 0xF0)
+        self.memory.colour[index] | (self.vic.phi1_data() & 0xF0)
     }
 
     fn io_write(&mut self, addr: u16, value: u8) {

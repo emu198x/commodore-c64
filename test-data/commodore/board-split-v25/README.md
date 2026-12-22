@@ -1,4 +1,4 @@
-# C64/C128 version-24 continuations
+# C64/C128 version-25 continuations
 
 Project-written synthetic KERNAL/BIOS, BASIC and character ROMs run on the
 pre-extraction engine. The guest initializes active VIC video and SID audio;
@@ -25,3 +25,9 @@ They were saved a third time at version 24, when each voice's envelope gained it
 pipelines (`emu198x-mos-sid-6581` 0.11.0). Every picture and time delta is still
 byte-identical. The sound changed in 18 of the 36 fields, because envelope
 steps now land a few cycles later, and each state grew by five bytes a voice.
+
+They were saved a fourth time at version 25, when the VIC-II gained its Phi1
+byte and refresh counter
+([emu198x#1713](https://github.com/emu198x/emu198x/issues/1713)). Every picture,
+sample and time delta is byte-identical to version 24. Each state grew by two
+bytes.

@@ -521,7 +521,7 @@ impl C64Memory {
 
     /// GeoRAM byte visible at `addr` (the `$DE00-$DEFF` window), if a unit is
     /// attached. The `$DFFE`/`$DFFF` registers are write-only, so this returns
-    /// `None` for them (the caller yields open-bus `$FF`).
+    /// `None` for them (the caller yields open bus).
     pub(crate) fn georam_read(&self, addr: u16) -> Option<u8> {
         let gr = self.georam.as_ref()?;
         match addr {
