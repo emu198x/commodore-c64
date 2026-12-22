@@ -1005,6 +1005,10 @@ where
     fn firmware_sources(model: M::Model) -> Vec<emu198x_shell::FirmwareSource> {
         C64FamilyModel::firmware_sources(model)
     }
+
+    fn known_firmware(model: M::Model) -> &'static [emu198x_shell::KnownFirmware] {
+        C64FamilyModel::known_firmware(model)
+    }
 }
 
 impl<M: C64FamilyMachine> C64FamilyRuntime<M>

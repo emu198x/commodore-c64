@@ -7,6 +7,7 @@ mod drives;
 mod family_runtime;
 pub mod file_loader;
 mod input;
+mod known_firmware;
 mod profiles;
 mod queries;
 mod runtime;

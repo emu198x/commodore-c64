@@ -83,6 +83,10 @@ impl C64FamilyModel for C128Model {
     fn firmware_sources(self) -> Vec<FirmwareSource> {
         self.firmware_sources()
     }
+
+    fn known_firmware(self) -> &'static [emu198x_shell::KnownFirmware] {
+        crate::known_firmware::C128
+    }
 }
 
 impl C64FamilyMachine for C128 {

@@ -49,6 +49,8 @@ pub trait C64FamilyModel: Copy + Eq + std::fmt::Debug + 'static {
     fn is_pal(self) -> bool;
     /// Where the firmware lookup finds each ROM.
     fn firmware_sources(self) -> Vec<FirmwareSource>;
+    /// The published dumps the lookup recognises whatever they are called.
+    fn known_firmware(self) -> &'static [emu198x_shell::KnownFirmware];
 }
 
 impl C64FamilyModel for Model {
@@ -78,6 +80,10 @@ impl C64FamilyModel for Model {
 
     fn firmware_sources(self) -> Vec<FirmwareSource> {
         self.firmware_sources()
+    }
+
+    fn known_firmware(self) -> &'static [emu198x_shell::KnownFirmware] {
+        crate::known_firmware::C64
     }
 }
 
