@@ -1395,10 +1395,11 @@ impl C64 {
                 self.sid.cpu_read(reg)
             }
             // Colour RAM is 4-bit static RAM: the low nibble is the stored
-            // colour, the high nibble is open bus — the last byte the VIC-II
-            // drove. Copy-protection / hardware-detection routines read it.
+            // colour, the high nibble is open bus — the byte the VIC-II
+            // fetched in the Phi1 half of this cycle. Copy-protection /
+            // hardware-detection routines read it.
             0xD800..=0xDBFF => {
-                self.memory.colour_ram_read(addr - 0xD800) | (self.vic.last_bus_data() & 0xF0)
+                self.memory.colour_ram_read(addr - 0xD800) | (self.vic.phi1_data() & 0xF0)
             }
             0xDC00..=0xDCFF => {
                 self.refresh_keyboard_scan();
@@ -1416,13 +1417,16 @@ impl C64 {
                 let register = (addr & 0x03) as u8;
                 self.uci.0.as_mut().map_or(0xFF, |uci| uci.read(register))
             }
+            // Where no cartridge answers, the CPU sees the VIC-II's Phi1 byte.
+            // tlr's phi1timing reads it here, at every cycle of a line, on
+            // real PAL and NTSC machines.
             0xDE00..=0xDFFF => self
                 .memory
                 .freeze_cart_io_read(addr)
                 .or_else(|| self.memory.easyflash_io2_read(addr))
                 .or_else(|| self.memory.reu_read(addr))
                 .or_else(|| self.memory.georam_read(addr))
-                .unwrap_or(0xFF),
+                .unwrap_or_else(|| self.vic.phi1_data()),
             _ => 0xFF,
         }
     }
@@ -1932,7 +1936,7 @@ mod tests {
         machine.detach_georam();
         assert!(!machine.has_georam());
         // With no expansion, the I/O area reads back as open bus.
-        assert_eq!(machine.cpu_read(0xDE00), 0xFF);
+        assert_eq!(machine.cpu_read(0xDE00), machine.vic().phi1_data());
     }
 
     /// Program the REU transfer registers: C64 address, REU address, length.
@@ -2970,27 +2974,32 @@ mod tests {
     }
 
     /// Colour RAM is 4-bit static RAM: a `$D800-$DBFF` read returns the stored
-    /// colour in the low nibble and open bus — the last byte the VIC-II drove —
-    /// in the high nibble, not zero.
+    /// colour in the low nibble and open bus — the byte the VIC-II fetched in
+    /// this cycle's Phi1 — in the high nibble, not zero. On a badline that is
+    /// the glyph, not the character code the chip reads in Phi2.
     #[test]
     fn colour_ram_read_exposes_vic_open_bus_in_upper_nibble() {
         let mut machine = stub_machine(C64Model::PalBreadbin);
         machine.cpu_write(0xD011, 0x1B); // DEN on → badlines → c-access
-        machine.cpu_write(0xD018, 0x14); // screen matrix at $0400
-        // Fill the screen matrix so the VIC's c-access drives a known byte.
+        machine.cpu_write(0xD018, 0x18); // matrix at $0400, glyphs at $2000
+        // Every cell shows character $BB, whose glyph is a different byte.
         for offset in 0..0x0400u16 {
             machine.cpu_write(0x0400 + offset, 0xBB);
         }
+        for row in 0..8 {
+            machine.cpu_write(0x2000 + 0xBB * 8 + row, 0x6C);
+        }
         machine.cpu_write(0xD800, 0x0A); // stored colour nibble
-        // Run past the first badline (line 51) so the VIC's last fetch is a
-        // c-access of 0xBB.
+        // Run into the first badline (line 51), where each cycle fetches a
+        // glyph and then a character code.
         for _ in 0..(51 * 63 + 55) {
             machine.tick();
         }
-        assert_eq!(machine.vic().last_bus_data(), 0xBB, "VIC drove 0xBB");
+        assert_eq!(machine.vic().last_bus_data(), 0xBB, "Phi2 character code");
+        assert_eq!(machine.vic().phi1_data(), 0x6C, "Phi1 glyph");
         let value = machine.cpu_read(0xD800);
         assert_eq!(value & 0x0F, 0x0A, "low nibble is the stored colour");
-        assert_eq!(value & 0xF0, 0xB0, "high nibble is the VIC open bus");
+        assert_eq!(value & 0xF0, 0x60, "high nibble is the Phi1 byte");
     }
 
     /// A `$DD00` bank switch reaches the VIC's fetches on the next VIC cycle,

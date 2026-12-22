@@ -13,6 +13,8 @@ use crate::drives::IecDriveSnapshot;
 use crate::runtime::C64FamilyRuntime;
 use crate::variants::C64FamilyMachine;
 
+/// Version 25 adds the VIC-II's Phi1 byte and refresh counter (#1713).
+///
 /// Version 20: the 1571's and 1581's WD1770 carries its byte pacing, the
 /// cycles between data bytes and the countdown to the next.
 ///
@@ -106,7 +108,7 @@ use crate::variants::C64FamilyMachine;
 /// Version 2 moved from the fixed 1541-plus-1581 pair to a per-port array of
 /// model-tagged drive snapshots (IEC devices 8–11), so a snapshot records
 /// whichever drive the user chose on each port.
-const SNAPSHOT_VERSION: u32 = 24;
+const SNAPSHOT_VERSION: u32 = 25;
 
 /// Persistable C64 runtime envelope. Wraps the machine's chip snapshot with the
 /// surrounding runtime context (model identifier, time, the live IEC bus state,

@@ -100,7 +100,16 @@ fn prepare_testprog_on_after_boot(
 ) -> HeadlessSession<C64Runtime, C64SessionQueryProvider> {
     let dir = testbench_dir().expect("testbench dir checked by caller");
     let prg = std::fs::read(dir.join(rel_prg)).expect("testbench .prg should read");
+    prepare_prg_on_after_boot(&prg, model, cycles_per_frame, boot_frames)
+}
 
+/// As [`prepare_testprog_on_after_boot`], for a program already in memory.
+fn prepare_prg_on_after_boot(
+    prg: &[u8],
+    model: Model,
+    cycles_per_frame: u32,
+    boot_frames: u32,
+) -> HeadlessSession<C64Runtime, C64SessionQueryProvider> {
     let firmware = local_rom_firmware();
     let runtime = C64Runtime::from_firmware(model, &firmware)
         .expect("real C64 firmware should construct a runtime");
@@ -117,7 +126,7 @@ fn prepare_testprog_on_after_boot(
     // (VARTAB, $2D/$2E) so RUN finds the program's end and the SYS stub runs.
     let load_addr = session
         .machine_mut()
-        .load_prg_bytes(&prg)
+        .load_prg_bytes(prg)
         .expect("testbench .prg should load");
     let end = load_addr + (prg.len() as u16 - 2);
     {
@@ -1451,4 +1460,89 @@ fn light_pen_measurement_matches_native_reference() {
         "light-pen measurement differs from native VICE: {}",
         failures.join(", ")
     );
+}
+
+/// Run a `phi1timing` guest to its verdict: the byte it writes to `$D7FF`, and
+/// the bytes it measured, one for each cycle of a line.
+fn phi1_measurement(prg: &[u8], model: Model, cycles_per_frame: u32, line: usize) -> (u8, Vec<u8>) {
+    let mut session = prepare_prg_on_after_boot(prg, model, cycles_per_frame, 150);
+    let machine = session.machine_mut().machine_mut();
+    // It has measured once by now and waits for a key. Hold space, and it
+    // measures again while this watches.
+    machine.keyboard_mut().set_key(7, 4, true);
+    for _ in 0..u64::from(cycles_per_frame) * 60 {
+        let cpu = machine.cpu();
+        let (verdict, value) = (!cpu.rw && cpu.addr == 0xD7FF, cpu.data);
+        let cycles = cpu.total_cycles;
+        machine.tick();
+        if verdict && machine.cpu().total_cycles != cycles {
+            // Two 66-byte buffers end the program; the first is the raw bytes.
+            let buffer = 0x0801 + prg.len() - 2 - 132;
+            let measured = (0..line)
+                .map(|cycle| machine.peek((buffer + cycle) as u16))
+                .collect();
+            return (value, measured);
+        }
+    }
+    panic!("{model:?}: the guest reached no verdict");
+}
+
+/// tlr's `phi1timing` reads `$DEAD`, where no cartridge answers, at every
+/// cycle of a line. It compares what the VIC-II left on the bus with a
+/// reference that its README records real PAL and NTSC machines matching.
+///
+/// A second run reads `$D800` instead, where the same byte supplies the top
+/// four bits.
+#[test]
+#[ignore = "FIXTURE: Phi1 bus reads require C64 ROMs and VIC-II testbench"]
+fn phi1_bus_reads_match_real_machines() {
+    if !roms_present() || testbench_dir().is_none() {
+        emu198x_test_skip::skip!("C64 ROMs or VIC-II testbench not staged");
+    }
+    let dir = testbench_dir().expect("checked").join("phi1timing");
+    for (model, guest, sha256, timing, line) in [
+        (
+            Model::C64PalBreadbin,
+            "phi1timing.prg",
+            "720b2b9bc697921d15bd8b7fd81b5ef051fc70916ae03571049ca44f9957a582",
+            TIMING_PAL_BREADBIN,
+            63,
+        ),
+        (
+            Model::C64cPal,
+            "phi1timing.prg",
+            "720b2b9bc697921d15bd8b7fd81b5ef051fc70916ae03571049ca44f9957a582",
+            TIMING_PAL_BREADBIN,
+            63,
+        ),
+        (
+            Model::C64NtscBreadbin,
+            "phi1timing_ntsc.prg",
+            "ad766e35dd5268d478711a4beeb625a4afd29927cd1128a1183f3176c1d0bc05",
+            TIMING_NTSC_BREADBIN,
+            65,
+        ),
+        (
+            Model::C64cNtsc,
+            "phi1timing_ntsc.prg",
+            "ad766e35dd5268d478711a4beeb625a4afd29927cd1128a1183f3176c1d0bc05",
+            TIMING_NTSC_BREADBIN,
+            65,
+        ),
+    ] {
+        let mut prg = std::fs::read(dir.join(guest)).expect("phi1timing guest");
+        assert_eq!(sha256_hex(&prg), sha256, "{guest}");
+        let (verdict, bus) = phi1_measurement(&prg, model, timing.cycles_per_frame, line);
+        assert_eq!(verdict, 0, "{model:?} measured {bus:02X?}");
+
+        let operand = prg
+            .windows(3)
+            .position(|code| code == [0xAD, 0xAD, 0xDE])
+            .expect("LDA $DEAD");
+        prg[operand + 1..operand + 3].copy_from_slice(&[0x00, 0xD8]);
+        // The guest's own verdict doesn't apply here: it expects whole bytes.
+        let (_, colour) = phi1_measurement(&prg, model, timing.cycles_per_frame, line);
+        let top = |bytes: &[u8]| bytes.iter().map(|byte| byte & 0xF0).collect::<Vec<_>>();
+        assert_eq!(top(&colour), top(&bus), "{model:?} colour RAM");
+    }
 }
