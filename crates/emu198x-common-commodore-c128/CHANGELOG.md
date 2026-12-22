@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.55.1](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-c128-v0.55.0...emu198x-common-commodore-c128-v0.55.1) - 2026-12-22
+
+### Fixed
+
+- return the VIC-II's last fetch from the C64's open bus
+
 ## [0.55.0](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-c128-v0.54.0...emu198x-common-commodore-c128-v0.55.0) - 2026-12-16
 
 ### Fixed
