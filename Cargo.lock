@@ -453,7 +453,7 @@ checksum = "6f2ba7497eca8518d699c343359c6bebab174fa7dbbb400f4189e3d8dadec356"
 
 [[package]]
 name = "emu198x-runtime-commodore-c64"
-version = "0.56.1"
+version = "0.57.0"
 dependencies = [
  "emu198x-common-commodore-c128",
  "emu198x-common-commodore-c64",
