@@ -314,6 +314,8 @@ fn a_symbol_resolves_to_the_address_a_breakpoint_can_use() {
     let observed = ScriptStep::RunUntilPc {
         addr,
         max_steps: Some(10_000),
+        when: None,
+        skip: None,
     }
     .execute_collect(&mut session)
     .expect("step executes")

@@ -304,6 +304,13 @@ impl FamilyRuntime for C64RuntimeKind {
     fn firmware_sources(variant: C64Variant) -> Vec<FirmwareSource> {
         variant.firmware_sources()
     }
+
+    fn known_firmware(variant: C64Variant) -> &'static [emu198x_shell::KnownFirmware] {
+        match variant {
+            C64Variant::C64(model) => C64FamilyModel::known_firmware(model),
+            C64Variant::C128(model) => C64FamilyModel::known_firmware(model),
+        }
+    }
 }
 
 impl MachineCore for C64RuntimeKind {
