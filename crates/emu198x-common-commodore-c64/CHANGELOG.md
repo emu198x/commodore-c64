@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.57.0](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-c64-v0.56.2...emu198x-common-commodore-c64-v0.57.0) - 2026-12-23
+
+### Added
+
+- [**breaking**] load and save 40-track disks in the 1541 and 1571
+
 ## [0.56.2](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-c64-v0.56.1...emu198x-common-commodore-c64-v0.56.2) - 2026-12-23
 
 ### Fixed
