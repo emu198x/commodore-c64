@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.58.1](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.58.0...emu198x-runtime-commodore-c64-v0.58.1) - 2026-12-23
+
+### Added
+
+- play with four joysticks through a user-port adapter
+
 ## [0.58.0](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.57.1...emu198x-runtime-commodore-c64-v0.58.0) - 2026-12-23
 
 ### Added
