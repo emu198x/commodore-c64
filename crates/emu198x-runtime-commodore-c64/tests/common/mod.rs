@@ -141,6 +141,8 @@ pub fn make_d64() -> Vec<u8> {
     let mut bam = [0u8; 256];
     bam[0] = 18;
     bam[1] = 1;
+    // Real disks pad names with $A0.
+    bam[0x90..0xA0].fill(0xA0);
     bam[0x90..0x98].copy_from_slice(b"DEMO DIS");
     bam[0x98] = b'K';
     bam[0xA2..0xA4].copy_from_slice(b"42");
@@ -150,6 +152,7 @@ pub fn make_d64() -> Vec<u8> {
     directory[2] = 0x82;
     directory[3] = 1;
     directory[4] = 0;
+    directory[5..21].fill(0xA0);
     directory[5..10].copy_from_slice(b"HELLO");
     directory[30..32].copy_from_slice(&(1u16).to_le_bytes());
     write_d64_sector(&mut bytes, 18, 1, &directory);

@@ -280,6 +280,17 @@ pub fn gcr_read_sector_from_raw_track(raw: &[u8], sector: u8) -> Option<[u8; 256
     }
 }
 
+/// The tracks in a `D64` image: 40 if it holds them, and otherwise the 35 the
+/// drive's own DOS formats.
+#[must_use]
+pub fn d64_track_count(bytes: &[u8]) -> u8 {
+    if read_sector(bytes, 40, 0).is_ok() {
+        40
+    } else {
+        35
+    }
+}
+
 /// Builds the live GCR track surface (one physical side) from a decoded D64
 /// image: tracks 1–35 are GCR-encoded sector-by-sector and rotated to a stable
 /// start offset, landing in their half-track slots. Returns the per-slot raw
@@ -295,7 +306,7 @@ pub fn build_gcr_tracks_from_d64(bytes: &[u8]) -> Result<Vec<Vec<u8>>, D64ParseE
     let mut tracks = vec![Vec::new(); TRACK_SLOT_COUNT];
     let mut track_offset = 0usize;
 
-    for track in 1..=35u8 {
+    for track in 1..=d64_track_count(bytes) {
         let zone = speed_zone_for_track(track);
         let track_size = RAW_TRACK_SIZE_BY_ZONE[usize::from(zone)];
         let sectors = usize::from(sectors_in_track(track)?);
@@ -410,5 +421,23 @@ mod tests {
         assert_eq!(track_slot_index(3), Some(1));
         assert_eq!(track_slot_index(70), Some(68));
         assert_eq!(track_slot_index(MAX_HEAD_POSITION + 1), None);
+    }
+
+    #[test]
+    fn a_d64_fills_the_tracks_it_has_and_no_more() {
+        for (length, last) in [(174_848, 35u8), (175_531, 35), (196_608, 40), (197_376, 40)] {
+            let mut image = vec![0u8; length];
+            // The last sector of the last track, before any error information.
+            let end = if last == 40 { 196_608 } else { 174_848 };
+            image[end - 256..end].fill(0xA7);
+            assert_eq!(d64_track_count(&image), last);
+            let tracks = build_gcr_tracks_from_d64(&image).expect("image should load");
+            for track in 1..=42u8 {
+                let slot = usize::from(track * 2 - 2);
+                assert_eq!(tracks[slot].is_empty(), track > last, "track {track}");
+            }
+            let raw = &tracks[usize::from(last * 2 - 2)];
+            assert_eq!(gcr_read_sector_from_raw_track(raw, 16), Some([0xA7; 256]));
+        }
     }
 }

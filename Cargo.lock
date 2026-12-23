@@ -571,9 +571,9 @@ checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 
 [[package]]
 name = "format198x-commodore-c128-d71"
-version = "0.1.2"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b378a2cc8be122145a6d70b17b00511dbb2ec5d0e11f93a127d8249d5ca995f"
+checksum = "37fd8359ff8c8b39d6accefd92e0976dae5a31f1824bc0261719bb97cdcb1dd1"
 
 [[package]]
 name = "format198x-commodore-c64-bas"
@@ -589,15 +589,15 @@ checksum = "0d9bd397ecb1c4f0ba52ba7a667f4e32ef0e8356036c76f39e82146ec094c55f"
 
 [[package]]
 name = "format198x-commodore-c64-d64"
-version = "0.1.1"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ea17f7343a41f6d8857f12ed9f4afbf98af591a696c8e58388ba02d82990cd5a"
+checksum = "398f9b520ab2373fef98fb8b3c50ea0c7e19b3eb8bb3063f316a957e17a9e118"
 
 [[package]]
 name = "format198x-commodore-c64-d81"
-version = "0.1.2"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "575a019d66db334eb528b8ed67e5e27a72b0a92486630850667cfd26c109420a"
+checksum = "0277b6167b29cfb5c4a13af2b6e8a2ca70d35c14a32dbc6ea421490f55841fb8"
 
 [[package]]
 name = "format198x-commodore-c64-g64"
@@ -619,15 +619,15 @@ checksum = "5f305b0281270a2bdae54c557550a3dfb0b655dcbcd6cc34a3d2775e8cb61951"
 
 [[package]]
 name = "format198x-commodore-c64-t64"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4fc6c3aee066394b35a9f466e9b78952f2b02f0561448cbfe3201bea5ea66185"
+checksum = "812062e2c8ead67c024690d44b15760a02379227514ee8b7d35eb3129a5c3e8d"
 
 [[package]]
 name = "format198x-commodore-c64-tap"
-version = "0.2.1"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3caa84dab4fa3e1491e37860551d233d9b4c85c407e8a5d710e68b983a7daf21"
+checksum = "374b1b2ffa0db7c2e5d770ed83326d894441a87c3cc45138eb82884f726b8a7c"
 
 [[package]]
 name = "futures-core"

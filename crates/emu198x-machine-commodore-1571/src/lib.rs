@@ -15,8 +15,8 @@
 use emu198x_common_commodore_drive_gcr::{
     DriveGeometry, DriveImageFormat, GAP_SIZE_BY_ZONE, GcrHeader, GcrRotationEngine, GcrSurface,
     HEADER_GAP_SIZE, RAW_TRACK_SIZE_BY_ZONE, RotationContext, RotationState,
-    SECTOR_GCR_SIZE_WITH_HEADER, SYNC_SIZE, TRACK_SLOT_COUNT, encode_sector_to_gcr,
-    gcr_read_sector_from_raw_track, speed_zone_for_track,
+    SECTOR_GCR_SIZE_WITH_HEADER, SYNC_SIZE, TRACK_SLOT_COUNT, d64_track_count,
+    encode_sector_to_gcr, gcr_read_sector_from_raw_track, speed_zone_for_track,
 };
 use emu198x_common_commodore_iec::IecBus;
 use emu198x_common_commodore_iec_drive::{BoardState, IecDriveBoard};
@@ -466,13 +466,13 @@ impl Drive1571 {
         }
     }
 
-    /// Decodes the single-sided side-0 surface (logical tracks 1-35) back into
+    /// Decodes the single-sided side-0 surface (every track the image has) back into
     /// the mounted `D64` image. Unwritten tracks round-trip to their original
     /// bytes, so decoding the whole disk is safe.
     fn flush_d64_image(&self, disk: &Drive1571Disk) -> Vec<u8> {
         let surface = self.engine.surface();
         let mut image = disk.image_bytes.clone();
-        for track in 1..=35u8 {
+        for track in 1..=d64_track_count(&image) {
             let Some(raw) = surface.track_bytes(track * 2, 0) else {
                 continue;
             };
@@ -1447,6 +1447,7 @@ mod tests {
         let mut bam = [0u8; D64_SECTOR_SIZE];
         bam[0] = 18;
         bam[1] = 1;
+        bam[0x90..0xA0].fill(0xA0);
         bam[0x90..0x98].copy_from_slice(b"DEMO DIS");
         bam[0x98] = b'K';
         bam[0xA2..0xA4].copy_from_slice(b"42");
@@ -1456,6 +1457,7 @@ mod tests {
         directory[2] = 0x82;
         directory[3] = 1;
         directory[4] = 0;
+        directory[5..21].fill(0xA0);
         directory[5..10].copy_from_slice(b"HELLO");
         directory[30..32].copy_from_slice(&(1u16).to_le_bytes());
         write_d64_sector(&mut bytes, 18, 1, &directory);
@@ -1880,6 +1882,29 @@ mod tests {
 
         let flushed = machine.flush_image().expect("a mounted disk should flush");
         assert_eq!(flushed, bytes, "unwritten disk must round-trip exactly");
+    }
+
+    #[test]
+    fn a_40_track_disk_loads_and_saves_every_track() {
+        let rom = make_rom(&[(0x8000, &[0xEA])], 0x8000);
+        let mut machine = Drive1571::new(Drive1571Config { dos_rom: &rom })
+            .expect("1571 scaffold ROM should be valid");
+        let mut bytes = synthetic_d64();
+        bytes.resize(196_608, 0);
+        bytes[196_608 - 256..].fill(0xA7);
+        machine
+            .load_d64_bytes_writable(&bytes, true)
+            .expect("40-track D64 should mount");
+        assert_eq!(machine.flush_image(), Some(bytes.clone()));
+
+        // A write to track 40 has to reach the saved image: put track 40 from
+        // a different disk under the head, as a save would.
+        let mut changed = bytes.clone();
+        changed[196_608 - 256..].fill(0x5B);
+        machine
+            .engine
+            .set_surface(GcrSurface::from_d64(&changed).expect("GCR"));
+        assert_eq!(machine.flush_image(), Some(changed));
     }
 
     #[test]
