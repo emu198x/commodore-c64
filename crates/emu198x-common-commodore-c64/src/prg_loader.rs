@@ -1,8 +1,8 @@
 //! Loading a PRG straight into RAM, as a completed KERNAL `LOAD` leaves it.
 //!
 //! `format198x-commodore-c64-prg` reads the file; what the KERNAL does after
-//! the bytes land (the `$AE/$AF` end pointer, relinking BASIC text at `$0801`)
-//! is machine behaviour, so it lives here.
+//! the bytes land (the end pointers, relinking BASIC text at `$0801`) is machine
+//! behaviour, so it lives here.
 
 #![allow(clippy::cast_possible_truncation)]
 
@@ -35,36 +35,39 @@ pub(crate) fn load_prg(ram: &mut impl RamAccess, data: &[u8]) -> Result<u16, Str
         ram.ram_write(prg.load_address.wrapping_add(index as u16), byte);
     }
 
-    // Preserve the KERNAL LOAD end pointer used by PRG unpackers.
-    // VICE 3.10: src/c64/c64memsc.c::mem_set_basic_text and
-    // src/autostart-prg.c::autostart_prg_perform_injection.
-    // This is the complete payload end, not the BASIC stub's end.
+    // The KERNAL leaves the address after the last byte here. Unpackers read
+    // it to find the packed data, so it is the file's end, not the BASIC
+    // stub's.
     let [lo, hi] = prg.end_address().to_le_bytes();
     ram.ram_write(0xAE, lo);
     ram.ram_write(0xAF, hi);
 
     if prg.load_address == BASIC_START {
+        // BASIC copies the same address to its start of variables after a
+        // LOAD typed at the prompt (`STX $2D`, `STY $2E` at $E1A7 in the
+        // ROM), and other unpackers read it there.
+        ram.ram_write(BASIC_VARTAB_LO, lo);
+        ram.ram_write(BASIC_VARTAB_HI, hi);
         relink_basic(ram);
     }
 
     Ok(prg.load_address)
 }
 
+/// Set each BASIC line's link to the next line, as the ROM does at $A533.
+///
+/// The ROM stops at a link whose high byte is zero, whatever the low byte.
+/// Machine code often follows the last line at once, so the test matters: to
+/// carry on would write links over the code.
 fn relink_basic(ram: &mut impl RamAccess) {
     let mut addr = BASIC_START;
 
     loop {
-        let lo = ram.ram_read(addr);
-        let hi = ram.ram_read(addr.wrapping_add(1));
-
-        if lo == 0 && hi == 0 {
-            let end = addr.wrapping_add(2);
-            ram.ram_write(BASIC_VARTAB_LO, (end & 0xFF) as u8);
-            ram.ram_write(BASIC_VARTAB_HI, (end >> 8) as u8);
+        if ram.ram_read(addr.wrapping_add(1)) == 0 {
             return;
         }
 
-        let mut scan = addr.wrapping_add(4);
+        let mut scan = addr.wrapping_add(5);
         let mut count = 0u16;
         while ram.ram_read(scan) != 0 && count < 1000 {
             scan = scan.wrapping_add(1);
@@ -141,11 +144,11 @@ mod tests {
         assert_eq!(ptr, 0x080B);
 
         let vartab = u16::from(ram.ram_read(0x2D)) | (u16::from(ram.ram_read(0x2E)) << 8);
-        assert_eq!(vartab, 0x080D);
+        assert_eq!(vartab, 0x0810, "the file's end, past the machine code");
     }
 
     #[test]
-    fn basic_stub_keeps_full_payload_end_for_unpackers() {
+    fn both_end_pointers_hold_the_files_end_for_unpackers() {
         let mut ram = TestRam::new();
         // One BASIC line followed by machine code: the loaded file extends
         // beyond the end of BASIC text. No commercial software is required.
@@ -158,10 +161,20 @@ mod tests {
         let kernal_end = u16::from_le_bytes([ram.ram_read(0xAE), ram.ram_read(0xAF)]);
         let basic_end = u16::from_le_bytes([ram.ram_read(0x2D), ram.ram_read(0x2E)]);
         assert_eq!(kernal_end, payload_end, "unpackers need the full file end");
-        assert!(
-            basic_end < kernal_end,
-            "BASIC relinking must retain its own end"
-        );
+        assert_eq!(basic_end, payload_end, "BASIC copies the KERNAL's end");
+    }
+
+    /// Packed programs start their code where the end-of-program link would be.
+    #[test]
+    fn relinking_leaves_code_after_the_last_line_alone() {
+        let mut ram = TestRam::new();
+        // 2001 SYS2061, then LDX #0: SEI: INX: RTS and a zero.
+        let prg = [
+            0x01, 0x08, 0x0B, 0x08, 0xD1, 0x07, 0x9E, b'2', b'0', b'6', b'1', 0x00, 0xA2, 0x00,
+            0x78, 0xE8, 0x60, 0x00,
+        ];
+        load_prg(&mut ram, &prg).expect("load packed PRG");
+        assert_eq!(ram.0[0x0801..0x0811], prg[2..]);
     }
 
     #[test]
