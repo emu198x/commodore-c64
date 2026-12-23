@@ -31,6 +31,10 @@
 //!   unavoidable in hardware; software polling the keyboard while a
 //!   stick is plugged into port 1 will see phantom presses.
 //!
+//! - `InputEvent::Button { port: 3 | 4, … }` → the joysticks in a user-port
+//!   adapter, when one is plugged in (see the runtime's
+//!   `set_user_port_joysticks`).
+//!
 //! Control names supported (case-insensitive):
 //!     `up`, `down`, `left`, `right`, `fire`.
 //!
@@ -40,6 +44,7 @@
 //!     button routes to FIRE).
 
 use crate::boards::C64;
+use crate::user_port_joysticks::Adapter;
 use emu198x_shell::InputEvent;
 
 /// Map a Seam-2 input port onto the C64's case-labelled control port.
@@ -143,6 +148,19 @@ pub(crate) fn apply_input_event(machine: &mut C64, event: &InputEvent) {
             let _ = machine.set_paddle(machine_port, axis, axis_to_pot8(*value));
         }
         _ => {}
+    }
+}
+
+/// Move a user-port adapter's joysticks: input ports 3 and 4.
+pub(crate) fn apply_user_port_event(adapter: &mut Adapter, event: &InputEvent) {
+    if let InputEvent::Button {
+        port,
+        name,
+        pressed,
+    } = event
+        && let Some(control) = canonical_control(name.as_ref())
+    {
+        adapter.set_control(*port, control, *pressed);
     }
 }
 

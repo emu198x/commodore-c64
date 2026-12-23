@@ -3,6 +3,8 @@
 use std::borrow::Cow;
 
 use crate::boards::C64;
+use crate::input;
+use crate::user_port_joysticks::{Adapter, UserPortJoysticks};
 use emu198x_common_commodore_c64::{AudioControls, C64Model, SidChannel};
 use emu198x_common_commodore_iec::IecBus;
 use emu198x_esp_at_modem::EspAtTcpBridge;
@@ -94,6 +96,8 @@ pub struct C64FamilyRuntime<M: C64FamilyMachine> {
     /// leaves the port's pull-ups idling both lines high, as with nothing
     /// plugged in.
     esp_at_tcp_bridge: Option<EspAtTcpBridge>,
+    /// Joysticks 3 and 4, in an adapter in the user port. Only a C64 has one.
+    pub(crate) user_port_joysticks: Option<Adapter>,
     /// Cycles until the Ultimate's transport is given a turn.
     uci_poll_countdown: u16,
     trace_vic_colour_writes: bool,
@@ -372,6 +376,7 @@ impl<M: C64FamilyMachine> C64FamilyRuntime<M> {
             iec_bus: IecBus::new(),
             rgba_framebuffer,
             esp_at_tcp_bridge: None,
+            user_port_joysticks: None,
             uci_poll_countdown: UCI_POLL_INTERVAL,
             trace_vic_colour_writes: false,
             trace_drive_rom_window: None,
@@ -713,9 +718,34 @@ impl C64Runtime {
     ///
     /// `cycles_per_bit` is the modem's bit period in C64 `phi2` cycles, which
     /// differs by region because the external modem keeps real baud time while
-    /// the CPU clock does not.
+    /// the CPU clock does not. It unplugs any user-port joystick adapter.
     pub fn attach_esp_at_tcp_bridge(&mut self, cycles_per_bit: u32, frame_size: usize) {
+        self.set_user_port_joysticks(None);
         self.esp_at_tcp_bridge = Some(EspAtTcpBridge::new(cycles_per_bit, frame_size));
+    }
+
+    /// Plug an adapter for joysticks 3 and 4 into the user port, or unplug it
+    /// with `None`. Host input for ports 3 and 4 then moves them. The port
+    /// takes one device, so plugging one in unplugs the ESP-AT modem. It stays
+    /// in through a reset; restoring a snapshot replaces it with what the
+    /// snapshot had.
+    pub fn set_user_port_joysticks(&mut self, adapter: Option<UserPortJoysticks>) {
+        if adapter.is_some() {
+            self.detach_esp_at_tcp_bridge();
+        }
+        self.user_port_joysticks = adapter.map(Adapter::new);
+        self.machine.set_user_port_pb(0xFF);
+        self.machine.set_user_port_pa2(true);
+        self.machine.set_user_port_sp2(true);
+        self.machine.set_user_port_cnt2(true);
+    }
+
+    /// The joystick adapter in the user port, if any.
+    #[must_use]
+    pub fn user_port_joysticks(&self) -> Option<UserPortJoysticks> {
+        self.user_port_joysticks
+            .as_ref()
+            .map(|adapter| adapter.kind)
     }
 
     /// The attached ESP-AT bridge, if any — for host-side diagnostics.
@@ -1022,6 +1052,9 @@ where
         host: &mut HostIo<'_>,
     ) -> Result<RunResult, MachineError> {
         for event in host.input_events {
+            if let Some(adapter) = &mut self.user_port_joysticks {
+                input::apply_user_port_event(adapter, event);
+            }
             self.machine.apply_input_event(event);
         }
 
@@ -1081,6 +1114,10 @@ where
                 let rx = bridge.tick(self.machine.user_port_pa2());
                 self.machine.set_user_port_pb0(rx);
                 self.machine.set_user_port_flag2(rx);
+            }
+
+            if let Some(adapter) = &self.user_port_joysticks {
+                adapter.drive(&mut self.machine);
             }
 
             // The Ultimate is buffered, so it only needs the chance to move
