@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.56.2](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-c64-v0.56.1...emu198x-common-commodore-c64-v0.56.2) - 2026-12-23
+
+### Fixed
+
+- show the project's homepage on crates.io
+
 ## [0.56.1](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-c64-v0.56.0...emu198x-common-commodore-c64-v0.56.1) - 2026-12-22
 
 ### Fixed
