@@ -645,7 +645,7 @@ fn restore_rejects_old_schema_before_decoding_its_payload() {
         .expect_err("version 24 snapshot should be rejected before payload decode");
     assert!(
         matches!(err, MachineError::InvalidSnapshot { ref reason }
-            if reason == "unsupported snapshot version 24; expected 25"),
+            if reason == "unsupported snapshot version 24; expected 25 or 26"),
         "unexpected error variant: {err:?}",
     );
 }

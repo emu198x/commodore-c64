@@ -13,6 +13,7 @@ mod queries;
 mod runtime;
 mod snapshot;
 mod typing;
+mod user_port_joysticks;
 mod variants;
 
 pub use autoload::{
@@ -42,6 +43,7 @@ pub use typing::{
     DEFAULT_INTER_CHAR_FRAMES, DEFAULT_KEY_HOLD_FRAMES, DEFAULT_TYPE_SETTLE_FRAMES,
     MAX_KEY_HOLD_FRAMES, press_key, type_string,
 };
+pub use user_port_joysticks::UserPortJoysticks;
 pub use variants::{C64FamilyMachine, C64FamilyModel, C64RomSet};
 
 mod signal;

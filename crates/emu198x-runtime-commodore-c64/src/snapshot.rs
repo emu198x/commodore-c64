@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::drives::IecDriveSnapshot;
 use crate::runtime::C64FamilyRuntime;
+use crate::user_port_joysticks::Adapter;
 use crate::variants::C64FamilyMachine;
 
 /// Version 25 adds the VIC-II's Phi1 byte and refresh counter (#1713).
@@ -110,6 +111,11 @@ use crate::variants::C64FamilyMachine;
 /// whichever drive the user chose on each port.
 const SNAPSHOT_VERSION: u32 = 25;
 
+/// Version 26 is version 25 followed by the user-port joystick adapter. It is
+/// written only while one is plugged in, so every other save stays readable by
+/// releases that know version 25.
+const ADAPTER_VERSION: u32 = 26;
+
 /// Persistable C64 runtime envelope. Wraps the machine's chip snapshot with the
 /// surrounding runtime context (model identifier, time, the live IEC bus state,
 /// the per-port drive snapshots, each port's cycle-accumulator phase, and the
@@ -141,8 +147,13 @@ struct SnapshotEnvelopeV13<S> {
 pub(crate) fn encode<M: C64FamilyMachine>(
     runtime: &C64FamilyRuntime<M>,
 ) -> Result<Vec<u8>, MachineError> {
-    postcard::to_allocvec(&SnapshotEnvelopeV13 {
-        version: SNAPSHOT_VERSION,
+    let adapter = runtime.user_port_joysticks.as_ref();
+    let mut bytes = postcard::to_allocvec(&SnapshotEnvelopeV13 {
+        version: if adapter.is_some() {
+            ADAPTER_VERSION
+        } else {
+            SNAPSHOT_VERSION
+        },
         profile_id: runtime.profile().profile_id.as_str().to_owned(),
         time: runtime.time(),
         machine: runtime.machine().snapshot_state(),
@@ -157,9 +168,23 @@ pub(crate) fn encode<M: C64FamilyMachine>(
             .supercpu_fitting()
             .map(|(rom, superram)| (rom.to_vec(), superram)),
     })
-    .map_err(|reason| MachineError::InvalidSnapshot {
+    .map_err(encode_failed)?;
+    if let Some(adapter) = adapter {
+        bytes = postcard::to_extend(adapter, bytes).map_err(encode_failed)?;
+    }
+    Ok(bytes)
+}
+
+fn encode_failed(reason: postcard::Error) -> MachineError {
+    MachineError::InvalidSnapshot {
         reason: format!("encode failed: {reason}"),
-    })
+    }
+}
+
+fn decode_failed(reason: postcard::Error) -> MachineError {
+    MachineError::InvalidSnapshot {
+        reason: format!("decode failed: {reason}"),
+    }
 }
 
 /// Decode postcard bytes into a runtime. Validates the version and
@@ -177,17 +202,21 @@ pub(crate) fn decode<M: C64FamilyMachine>(
             reason: format!("decode failed: {reason}"),
         }
     })?;
-    if version != SNAPSHOT_VERSION {
+    if !matches!(version, SNAPSHOT_VERSION | ADAPTER_VERSION) {
         return Err(MachineError::InvalidSnapshot {
-            reason: format!("unsupported snapshot version {version}; expected {SNAPSHOT_VERSION}"),
+            reason: format!(
+                "unsupported snapshot version {version}; expected {SNAPSHOT_VERSION} or {ADAPTER_VERSION}"
+            ),
         });
     }
 
-    let snapshot: SnapshotEnvelopeV13<M::Snapshot> =
-        postcard::from_bytes(bytes).map_err(|reason| MachineError::InvalidSnapshot {
-            reason: format!("decode failed: {reason}"),
-        })?;
-    debug_assert_eq!(snapshot.version, SNAPSHOT_VERSION);
+    let (snapshot, rest) = postcard::take_from_bytes::<SnapshotEnvelopeV13<M::Snapshot>>(bytes)
+        .map_err(decode_failed)?;
+    debug_assert_eq!(snapshot.version, version);
+    let adapter = (version == ADAPTER_VERSION)
+        .then(|| postcard::from_bytes::<Adapter>(rest))
+        .transpose()
+        .map_err(decode_failed)?;
 
     if snapshot.profile_id != runtime.profile().profile_id.as_str() {
         return Err(MachineError::InvalidSnapshot {
@@ -215,6 +244,8 @@ pub(crate) fn decode<M: C64FamilyMachine>(
         snapshot.mouse_1351_port,
         snapshot.supercpu,
     );
+    // The CIAs were saved with the levels it was driving.
+    runtime.user_port_joysticks = adapter;
     runtime.set_time(snapshot.time);
     Ok(())
 }

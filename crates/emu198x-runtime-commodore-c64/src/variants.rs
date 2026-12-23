@@ -185,6 +185,22 @@ pub trait C64FamilyMachine: Sized + 'static {
     fn set_user_port_pb0(&mut self, _high: bool) {}
     /// User port pin B.
     fn set_user_port_flag2(&mut self, _high: bool) {}
+    /// User port pins C to L.
+    fn user_port_pb(&self) -> u8 {
+        0xFF
+    }
+    /// User port pins C to L.
+    fn set_user_port_pb(&mut self, _levels: u8) {}
+    /// User port pin M.
+    fn set_user_port_pa2(&mut self, _high: bool) {}
+    /// User port pin 4.
+    fn user_port_cnt1(&self) -> bool {
+        true
+    }
+    /// User port pin 6.
+    fn set_user_port_cnt2(&mut self, _high: bool) {}
+    /// User port pin 7.
+    fn set_user_port_sp2(&mut self, _high: bool) {}
     /// Let a fitted Ultimate move bytes.
     fn poll_ultimate_uci(&mut self) {}
     /// A second picture the machine draws, with its width and height: the
@@ -467,6 +483,30 @@ impl C64FamilyMachine for C64 {
 
     fn set_user_port_flag2(&mut self, high: bool) {
         Self::set_user_port_flag2(self, high);
+    }
+
+    fn user_port_pb(&self) -> u8 {
+        Self::user_port_pb(self)
+    }
+
+    fn set_user_port_pb(&mut self, levels: u8) {
+        Self::set_user_port_pb(self, levels);
+    }
+
+    fn set_user_port_pa2(&mut self, high: bool) {
+        Self::set_user_port_pa2(self, high);
+    }
+
+    fn user_port_cnt1(&self) -> bool {
+        Self::user_port_cnt1(self)
+    }
+
+    fn set_user_port_cnt2(&mut self, high: bool) {
+        Self::set_user_port_cnt2(self, high);
+    }
+
+    fn set_user_port_sp2(&mut self, high: bool) {
+        Self::set_user_port_sp2(self, high);
     }
 
     fn poll_ultimate_uci(&mut self) {
