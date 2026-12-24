@@ -4,6 +4,7 @@ The Commodore 64 family: the IEC bus and the 1541, 1571 and 1581 drives, shared 
 
 | Crate | Registry |
 |---|---|
+| [`emu198x-commodore-datasette`](crates/emu198x-commodore-datasette) | [crates.io](https://crates.io/crates/emu198x-commodore-datasette) |
 | [`emu198x-common-commodore-iec`](crates/emu198x-common-commodore-iec) | [crates.io](https://crates.io/crates/emu198x-common-commodore-iec) |
 | [`emu198x-common-commodore-drive-gcr`](crates/emu198x-common-commodore-drive-gcr) | [crates.io](https://crates.io/crates/emu198x-common-commodore-drive-gcr) |
 | [`emu198x-common-commodore-iec-drive`](crates/emu198x-common-commodore-iec-drive) | [crates.io](https://crates.io/crates/emu198x-common-commodore-iec-drive) |

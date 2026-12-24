@@ -1,5 +1,6 @@
 //! Board-level C64 machine substrate.
 
+use emu198x_commodore_datasette::Datasette;
 use emu198x_common_commodore_c64::timing::C64Timing;
 use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
@@ -11,7 +12,6 @@ use format198x_commodore_c64_tap::{TapParseError, TapSystem, TapVideo, encode_ta
 
 use crate::action_replay::ActionReplay;
 use crate::config::{C64Config, C64Model};
-use crate::datasette::Datasette;
 use crate::final_cartridge3::FinalCartridge3;
 use crate::freeze_cart::FreezeCart;
 use crate::keyboard::KeyboardMatrix;
@@ -935,7 +935,8 @@ impl C64 {
             C64Model::PalBreadbin | C64Model::PalC64c => TapVideo::Pal,
             C64Model::NtscBreadbin | C64Model::NtscC64c => TapVideo::Ntsc,
         };
-        self.datasette.insert_blank_writable_tape(video);
+        self.datasette
+            .insert_blank_writable_tape(format198x_commodore_c64_tap::TapSystem::C64, video);
         self.refresh_datasette_port_lines();
     }
 
@@ -1603,7 +1604,7 @@ impl C64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::datasette::MOTOR_DELAY_CYCLES;
+    use emu198x_commodore_datasette::MOTOR_DELAY_CYCLES;
     use emu198x_common_commodore_iec::IecBus;
     use emu198x_machine_commodore_1541::{Drive1541, Drive1541Config};
     use std::fs;
