@@ -1,11 +1,15 @@
-use format198x_commodore_c64_tap::TapImage;
+#![doc = include_str!("../README.md")]
+
+use format198x_commodore_c64_tap::{TapImage, TapSystem, TapVideo};
 use serde::{Deserialize, Serialize};
 
-pub(crate) const MOTOR_DELAY_CYCLES: u32 = 32_000;
+/// CPU cycles between a change of the motor line and the tape moving or
+/// stopping.
+pub const MOTOR_DELAY_CYCLES: u32 = 32_000;
 
-/// Datasette state owned by the C64 board.
+/// One tape deck and the tape in it.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub(crate) struct Datasette {
+pub struct Datasette {
     #[serde(with = "tape_serde")]
     tape: Option<TapImage>,
     play_pressed: bool,
@@ -17,7 +21,7 @@ pub(crate) struct Datasette {
     cycles_until_flux: Option<u32>,
     /// The mounted tape can be recorded (a writable SAVE work image).
     writable: bool,
-    /// Last-seen cassette WRITE line level (6510 port `$01` bit 3).
+    /// Last-seen cassette WRITE line level.
     write_line: bool,
     /// Cycles accumulated since the last recorded write-line edge.
     record_cycles: u32,
@@ -34,6 +38,7 @@ pub(crate) struct Datasette {
 }
 
 impl Datasette {
+    /// An empty deck with no key pressed.
     #[must_use]
     pub const fn new() -> Self {
         Self {
@@ -53,6 +58,7 @@ impl Datasette {
         }
     }
 
+    /// Inserts a tape at its start, with no key pressed.
     pub fn load_tap(&mut self, tape: TapImage) {
         self.tape = Some(tape);
         self.play_pressed = false;
@@ -63,12 +69,12 @@ impl Datasette {
         self.record_cycles = 0;
     }
 
-    /// Mounts a blank, writable tape for recording a SAVE. The recorded pulse
+    /// Mounts a blank, writable tape for recording a SAVE on this machine. The recorded pulse
     /// stream is retrieved with [`Self::recorded_tap_image`].
-    pub fn insert_blank_writable_tape(&mut self, video: format198x_commodore_c64_tap::TapVideo) {
+    pub fn insert_blank_writable_tape(&mut self, system: TapSystem, video: TapVideo) {
         self.tape = Some(TapImage {
             version: 1,
-            system: format198x_commodore_c64_tap::TapSystem::C64,
+            system,
             video,
             pulses: Vec::new(),
         });
@@ -91,12 +97,12 @@ impl Datasette {
         }
     }
 
-    /// Feeds the current cassette WRITE line level (6510 port `$01` bit 3). While
+    /// Feeds the current cassette WRITE line level. While
     /// recording, a rising edge closes the current pulse and appends its cycle
     /// length to the tape.
     ///
-    /// A KERNAL pulse is one full wave that starts on a rising edge: `$FBB1`
-    /// toggles bit 3, and the write IRQ only moves to the next pulse once the
+    /// A KERNAL pulse is one full wave that starts on a rising edge. The C64's
+    /// `$FBB1` toggles port `$01` bit 3, and the write IRQ only moves to the next pulse once the
     /// toggle has taken the line low again, so the falling edge sits mid-wave.
     /// Measuring rising edge to rising edge records whole waves; measuring
     /// falling to falling would record the second half of one wave plus the
@@ -116,11 +122,13 @@ impl Datasette {
         self.write_line = high;
     }
 
+    /// Whether a tape is in the deck.
     #[must_use]
     pub const fn is_loaded(&self) -> bool {
         self.tape.is_some()
     }
 
+    /// Whether the tape is moving under PLAY and has pulses left.
     #[must_use]
     pub fn is_playing(&self) -> bool {
         self.play_pressed
@@ -131,6 +139,7 @@ impl Datasette {
                 .is_some_and(|tape| self.next_pulse_index < tape.pulses.len())
     }
 
+    /// Presses PLAY. Does nothing without a tape.
     pub fn play(&mut self) {
         if self.tape.is_some() {
             self.play_pressed = true;
@@ -138,6 +147,7 @@ impl Datasette {
         }
     }
 
+    /// Presses STOP. The tape stays where it is.
     pub fn stop(&mut self) {
         self.play_pressed = false;
         self.cycles_until_flux = None;
@@ -151,6 +161,7 @@ impl Datasette {
         self.play_phase_cycles = cycles;
     }
 
+    /// Sets the level of the machine's motor line.
     pub fn set_motor_on(&mut self, motor_on: bool) {
         // This method reflects a physical line level. Re-observing the same
         // level must not restart an in-flight spin-up/spin-down delay; that
@@ -178,31 +189,37 @@ impl Datasette {
         }
     }
 
+    /// Whether the sense line says a key is down.
     #[must_use]
     pub const fn sense_active(&self) -> bool {
         self.play_pressed
     }
 
+    /// Whether the motor has reached its running state.
     #[must_use]
     pub const fn motor_on(&self) -> bool {
         self.motor_running
     }
 
+    /// The index of the next pulse to be read.
     #[must_use]
     pub const fn pulse_index(&self) -> usize {
         self.next_pulse_index
     }
 
+    /// How many pulses the tape holds.
     #[must_use]
     pub fn pulse_count(&self) -> usize {
         self.tape.as_ref().map_or(0, |tape| tape.pulses.len())
     }
 
+    /// Whether the deck pulls the write line low. It never does.
     #[must_use]
     pub const fn write_input_active(&self) -> bool {
         false
     }
 
+    /// Advances one CPU cycle, and returns whether a pulse ended in it.
     #[must_use]
     pub fn advance_phi2_cycle(&mut self) -> bool {
         self.advance_motor_state();
@@ -350,7 +367,6 @@ fn push_recorded_pulse(pulses: &mut Vec<u32>, cycles: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use format198x_commodore_c64_tap::{TapSystem, TapVideo};
 
     fn stub_tape(pulses: &[u32]) -> TapImage {
         TapImage {
@@ -434,7 +450,7 @@ mod tests {
     #[test]
     fn records_write_line_pulses_into_a_writable_tape() {
         let mut datasette = Datasette::new();
-        datasette.insert_blank_writable_tape(TapVideo::Pal);
+        datasette.insert_blank_writable_tape(TapSystem::C64, TapVideo::Pal);
         datasette.play();
         datasette.set_motor_on(true);
         // Spin the motor up so recording is active.

@@ -5,7 +5,6 @@
 
 mod action_replay;
 pub mod config;
-mod datasette;
 mod easyflash;
 mod final_cartridge3;
 mod flash040;
