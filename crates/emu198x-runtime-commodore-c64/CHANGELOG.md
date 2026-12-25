@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.58.4](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.58.3...emu198x-runtime-commodore-c64-v0.58.4) - 2026-12-25
+
+### Dependencies
+
+- updated the following local packages: emu198x-machine-commodore-1541, emu198x-machine-commodore-1571
+
 ## [0.58.3](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.58.2...emu198x-runtime-commodore-c64-v0.58.3) - 2026-12-25
 
 ### Added
