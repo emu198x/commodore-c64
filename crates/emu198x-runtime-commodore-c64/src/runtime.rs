@@ -500,7 +500,14 @@ impl<M: C64FamilyMachine> C64FamilyRuntime<M> {
     /// See `decisions/disk-save-write-back.md`.
     #[must_use]
     pub fn flush_drive8_image(&self) -> Option<Vec<u8>> {
-        self.drives[0].as_ref()?.flush_image()
+        self.flush_drive_image(FIRST_IEC_DEVICE)
+    }
+
+    /// The disk in the drive on IEC `device` (8-11), with what has been written
+    /// to it. `None` when there is no such device, drive or disk.
+    #[must_use]
+    pub fn flush_drive_image(&self, device: u8) -> Option<Vec<u8>> {
+        self.drives[port_index(device)?].as_ref()?.flush_image()
     }
 }
 
