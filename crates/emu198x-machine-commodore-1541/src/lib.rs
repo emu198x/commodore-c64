@@ -431,6 +431,19 @@ impl Drive1541 {
         format198x_commodore_c64_g64::write(&image).ok()
     }
 
+    /// The mounted disk with its image brought up to date. Writes land on the
+    /// rotating surface, which a snapshot rebuilds from the image, so a
+    /// snapshot of the image as it was mounted would lose them.
+    fn disk_as_written(&self) -> Option<Drive1541Disk> {
+        let mut disk = self.disk.clone()?;
+        if !disk.write_protected
+            && let Some(image) = self.flush_image()
+        {
+            disk.image_bytes = image;
+        }
+        Some(disk)
+    }
+
     pub fn eject_disk(&mut self) {
         self.disk = None;
         self.engine.clear_surface();
@@ -447,7 +460,7 @@ impl Drive1541 {
             via2: board.via2,
             ram: board.ram.to_vec(),
             rom: self.rom.to_vec(),
-            disk: self.disk.clone(),
+            disk: self.disk_as_written(),
             device_number: board.device_number,
             head_position: rotation.head_position,
             stepper_phase: rotation.stepper_phase,
@@ -1707,6 +1720,29 @@ mod tests {
             .engine
             .set_surface(GcrSurface::from_d64(&changed).expect("GCR"));
         assert_eq!(machine.flush_image(), Some(changed));
+    }
+
+    #[test]
+    fn a_snapshot_keeps_what_was_written_to_the_disk() {
+        let rom = make_rom(&[(0xC000, &[0xEA])], 0xC000);
+        let mut machine = Drive1541::new(Drive1541Config { dos_rom: &rom }).expect("drive");
+        let bytes = synthetic_d64();
+        let mut changed = bytes.clone();
+        changed[..256].fill(0x5B);
+        let written = GcrSurface::from_d64(&changed).expect("GCR");
+        machine
+            .load_d64_bytes_writable(&bytes, true)
+            .expect("mounts");
+        machine.engine.set_surface(written.clone());
+
+        let restored = Drive1541::from_snapshot(machine.snapshot_state()).expect("restores");
+        assert_eq!(restored.flush_image(), Some(changed));
+
+        // A protected disk keeps the image it was mounted with.
+        machine.load_d64_bytes(&bytes).expect("mounts");
+        machine.engine.set_surface(written);
+        let restored = Drive1541::from_snapshot(machine.snapshot_state()).expect("restores");
+        assert_eq!(restored.flush_image(), Some(bytes));
     }
 
     #[test]
