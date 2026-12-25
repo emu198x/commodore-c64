@@ -324,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "emu198x-machine-commodore-1541"
-version = "0.55.0"
+version = "0.55.1"
 dependencies = [
  "emu198x-common-commodore-drive-gcr",
  "emu198x-common-commodore-iec",
@@ -339,7 +339,7 @@ dependencies = [
 
 [[package]]
 name = "emu198x-machine-commodore-1571"
-version = "0.55.0"
+version = "0.55.1"
 dependencies = [
  "emu198x-common-commodore-drive-gcr",
  "emu198x-common-commodore-iec",
@@ -464,7 +464,7 @@ checksum = "6f2ba7497eca8518d699c343359c6bebab174fa7dbbb400f4189e3d8dadec356"
 
 [[package]]
 name = "emu198x-runtime-commodore-c64"
-version = "0.58.3"
+version = "0.58.4"
 dependencies = [
  "emu198x-common-commodore-c128",
  "emu198x-common-commodore-c64",
