@@ -1093,7 +1093,7 @@ where
                 }
                 turns.drive_ticked(port);
                 self.machine.sync_iec_bus(&mut self.iec_bus);
-                if seen_bus != Some(self.iec_bus) {
+                if seen_bus.as_ref() != Some(&self.iec_bus) {
                     for (other, slot) in self.drives.iter_mut().enumerate() {
                         if other != port
                             && let Some(drive) = slot.as_mut()
@@ -1136,8 +1136,8 @@ where
             let frame_complete = if any_drive {
                 let frame_complete = self.machine.tick_with_iec_bus(&mut self.iec_bus);
                 turns.machine_ticked();
-                if seen_bus != Some(self.iec_bus) {
-                    seen_bus = Some(self.iec_bus);
+                if seen_bus.as_ref() != Some(&self.iec_bus) {
+                    seen_bus = Some(self.iec_bus.clone());
                     for slot in self.drives.iter_mut().flatten() {
                         slot.sync_iec_bus(&mut self.iec_bus);
                     }

@@ -159,7 +159,7 @@ pub(crate) fn encode<M: C64FamilyMachine>(
         machine: runtime.machine().snapshot_state(),
         drives: runtime.drives_snapshot(),
         drive_cycle_accum: runtime.drive_cycle_accum_all(),
-        iec_bus: *runtime.iec_bus(),
+        iec_bus: runtime.iec_bus().clone(),
         cartridge_image: runtime.cartridge_image_bytes().map(<[u8]>::to_vec),
         georam_kb: runtime.georam_kb(),
         reu_kb: runtime.reu_kb(),
