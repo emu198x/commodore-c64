@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.53.5](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-iec-v0.53.4...emu198x-common-commodore-iec-v0.53.5) - 2026-12-28
+
+### Performance
+
+- *(c64)* spend less time on drives when the serial bus is quiet
+
 ## [0.53.4](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-iec-v0.53.3...emu198x-common-commodore-iec-v0.53.4) - 2026-12-23
 
 ### Fixed
