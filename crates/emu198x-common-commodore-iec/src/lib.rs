@@ -17,7 +17,7 @@ const DRIVE_READ_ATN: u8 = 0x80;
 const DRIVE_COUNT: usize = 4;
 
 /// Shared open-collector IEC bus state for the C64 and drives 8-11.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IecBus {
     cpu_bus: u8,
     cpu_port: u8,
