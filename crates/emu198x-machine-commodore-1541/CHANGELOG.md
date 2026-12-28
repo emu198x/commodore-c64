@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.55.2](https://github.com/emu198x/commodore-c64/compare/emu198x-machine-commodore-1541-v0.55.1...emu198x-machine-commodore-1541-v0.55.2) - 2026-12-28
+
+### Dependencies
+
+- updated the following local packages: emu198x-common-commodore-iec, emu198x-common-commodore-iec-drive
+
 ## [0.55.1](https://github.com/emu198x/commodore-c64/compare/emu198x-machine-commodore-1541-v0.55.0...emu198x-machine-commodore-1541-v0.55.1) - 2026-12-25
 
 ### Fixed

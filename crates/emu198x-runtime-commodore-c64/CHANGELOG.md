@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.58.5](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.58.4...emu198x-runtime-commodore-c64-v0.58.5) - 2026-12-28
+
+### Fixed
+
+- *(c128)* find the ROMs in a commodore-c128 folder
+
+### Performance
+
+- *(c64)* spend less time on drives when the serial bus is quiet
+
 ## [0.58.4](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.58.3...emu198x-runtime-commodore-c64-v0.58.4) - 2026-12-25
 
 ### Dependencies
