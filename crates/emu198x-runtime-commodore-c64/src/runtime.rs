@@ -21,6 +21,7 @@ use serde_json::json;
 use crate::Model;
 use crate::drives::{DriveKind, IecDrive, IecDriveSnapshot};
 use crate::snapshot;
+use crate::turns::DriveTurns;
 use crate::variants::{C64FamilyMachine, C64FamilyModel, C64RomSet};
 use emu198x_shell::display::Display;
 
@@ -33,7 +34,7 @@ const DOS1581_ROM_SIZE: usize = 0x8000;
 /// The lowest IEC device number on the C64 serial bus. Device 8 is port 0.
 const FIRST_IEC_DEVICE: u8 = 8;
 /// Number of IEC ports the runtime models (devices 8–11).
-const IEC_PORT_COUNT: usize = 4;
+pub(crate) const IEC_PORT_COUNT: usize = 4;
 /// The 1541 defaults to device 8 (port 0).
 const DRIVE_1541_DEVICE_NUMBER: u8 = 8;
 /// The 1581 coexists with the 1541 by taking IEC device 9 (jumper 1).
@@ -1068,38 +1069,31 @@ where
         let mut prev_border = self.machine.vic_register(0x20) & 0x0F;
         let mut prev_background = self.machine.vic_register(0x21) & 0x0F;
 
+        let any_drive = self.drives.iter().any(Option::is_some);
+        let mut turns = DriveTurns::new(
+            self.machine.phi2_cycles(),
+            self.machine.timing().cpu_hz,
+            std::array::from_fn(|port| {
+                let drive = self.drives[port].as_ref()?;
+                Some((drive.cycles(), drive.cpu_hz()))
+            }),
+        );
+        // The bus as every drive last saw it. A drive reads the bus in its own
+        // ticks, so the others only need to look again after a change.
+        let mut seen_bus = None;
+
         while self.time < target {
-            let any_drive = self.drives.iter().any(Option::is_some);
-
             // Advance whichever of the C64 and the attached drives is furthest
-            // behind in virtual time (cycles / clock-Hz), comparing by
-            // cross-multiplication to stay integer-exact. A drive tick does not
-            // advance the C64 clock, so it re-syncs the bus and `continue`s
-            // without touching `self.time` or the per-frame trace below. Ties
-            // favour the lowest port, then the C64 — matching the old
-            // 1541-before-1581-before-C64 order.
-            if any_drive {
-                let mut best_next = u128::from(self.machine.phi2_cycles().saturating_add(1));
-                let mut best_hz = u128::from(self.machine.timing().cpu_hz);
-                // `None` = the C64 is furthest behind; `Some(port)` = that drive.
-                let mut turn: Option<usize> = None;
-                for (port, slot) in self.drives.iter().enumerate() {
-                    if let Some(drive) = slot {
-                        let next = u128::from(drive.cycles().saturating_add(1));
-                        let hz = u128::from(drive.cpu_hz());
-                        if next * best_hz < best_next * hz {
-                            best_next = next;
-                            best_hz = hz;
-                            turn = Some(port);
-                        }
-                    }
+            // behind. A drive tick does not advance the C64 clock, so it
+            // re-syncs the bus and `continue`s without touching `self.time` or
+            // the per-frame trace below.
+            if let Some(port) = turns.next() {
+                if let Some(drive) = self.drives[port].as_mut() {
+                    drive.tick_with_iec_bus(&mut self.iec_bus);
                 }
-
-                if let Some(port) = turn {
-                    if let Some(drive) = self.drives[port].as_mut() {
-                        drive.tick_with_iec_bus(&mut self.iec_bus);
-                    }
-                    self.machine.sync_iec_bus(&mut self.iec_bus);
+                turns.drive_ticked(port);
+                self.machine.sync_iec_bus(&mut self.iec_bus);
+                if seen_bus != Some(self.iec_bus) {
                     for (other, slot) in self.drives.iter_mut().enumerate() {
                         if other != port
                             && let Some(drive) = slot.as_mut()
@@ -1107,8 +1101,11 @@ where
                             drive.sync_iec_bus(&mut self.iec_bus);
                         }
                     }
-                    continue;
+                    // The drive that ran may have changed the bus after its own
+                    // last look, so every drive looks again after the computer.
+                    seen_bus = None;
                 }
+                continue;
             }
 
             // One bit-bang step per C64 `phi2` cycle: the modem samples PA2
@@ -1138,8 +1135,12 @@ where
 
             let frame_complete = if any_drive {
                 let frame_complete = self.machine.tick_with_iec_bus(&mut self.iec_bus);
-                for slot in self.drives.iter_mut().flatten() {
-                    slot.sync_iec_bus(&mut self.iec_bus);
+                turns.machine_ticked();
+                if seen_bus != Some(self.iec_bus) {
+                    seen_bus = Some(self.iec_bus);
+                    for slot in self.drives.iter_mut().flatten() {
+                        slot.sync_iec_bus(&mut self.iec_bus);
+                    }
                 }
                 frame_complete
             } else {
