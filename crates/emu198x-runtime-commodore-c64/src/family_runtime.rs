@@ -295,8 +295,9 @@ impl FamilyRuntime for C64RuntimeKind {
         variant.profile()
     }
 
-    /// The C64's ROM directory; the C128's ROMs sit beside the C64's or in a
-    /// `c128/` directory inside it.
+    /// The C64's ROM directory; the C128's ROMs sit beside the C64's, in a
+    /// `c128/` directory inside it, or in a `commodore-c128/` directory next
+    /// to it.
     fn rom_convention() -> RomConvention {
         <crate::boards::C64 as C64FamilyMachine>::rom_convention()
     }

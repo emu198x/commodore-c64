@@ -328,6 +328,7 @@ impl C128Model {
                     "kernal-318020-05.bin",
                     "c128-kernal.rom",
                     "c128/kernal-318020-05.bin",
+                    "../commodore-c128/kernal-318020-05.bin",
                 ],
             ),
             FirmwareSource::required(
@@ -336,6 +337,7 @@ impl C128Model {
                     "basiclo-318018-04.bin",
                     "c128-basiclo.rom",
                     "c128/basiclo-318018-04.bin",
+                    "../commodore-c128/basiclo-318018-04.bin",
                 ],
             ),
             FirmwareSource::required(
@@ -344,6 +346,7 @@ impl C128Model {
                     "basichi-318019-04.bin",
                     "c128-basichi.rom",
                     "c128/basichi-318019-04.bin",
+                    "../commodore-c128/basichi-318019-04.bin",
                 ],
             ),
             FirmwareSource::required(
@@ -352,6 +355,7 @@ impl C128Model {
                     "chargen-390059-01.bin",
                     "c128-chargen.rom",
                     "c128/chargen-390059-01.bin",
+                    "../commodore-c128/chargen-390059-01.bin",
                 ],
             ),
         ]
