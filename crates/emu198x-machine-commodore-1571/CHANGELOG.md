@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.55.3](https://github.com/emu198x/commodore-c64/compare/emu198x-machine-commodore-1571-v0.55.2...emu198x-machine-commodore-1571-v0.55.3) - 2026-12-29
+
+### Performance
+
+- let the C64's disk drives catch up in batches
+
 ## [0.55.2](https://github.com/emu198x/commodore-c64/compare/emu198x-machine-commodore-1571-v0.55.1...emu198x-machine-commodore-1571-v0.55.2) - 2026-12-28
 
 ### Dependencies
