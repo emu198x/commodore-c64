@@ -1053,6 +1053,33 @@ impl<M: C64FamilyMachine> C64FamilyRuntime<M>
 where
     Self: emu198x_shell::DebugTarget,
 {
+    /// Runs the drives until the computer is furthest behind again.
+    ///
+    /// Drives affect each other only through the serial bus. So each runs
+    /// alone to its next access to its serial port, and those accesses are
+    /// then made in the order the drives' clocks give them. Each drive's last
+    /// cycle takes its turn in that order too, so that its pins end up showing
+    /// the bus as it was then.
+    fn run_drives(&mut self, turns: &mut DriveTurns) {
+        loop {
+            for (port, slot) in self.drives.iter_mut().enumerate() {
+                if let Some(drive) = slot {
+                    let ran = drive
+                        .run_to_serial_port(turns.owed(port).saturating_sub(1), &mut self.iec_bus);
+                    turns.drive_ran(port, ran);
+                }
+            }
+            let Some(port) = turns.next() else {
+                break;
+            };
+            if let Some(drive) = self.drives[port].as_mut() {
+                drive.tick_with_iec_bus(&mut self.iec_bus);
+            }
+            turns.drive_ran(port, 1);
+        }
+        self.machine.sync_iec_bus(&mut self.iec_bus);
+    }
+
     fn run_window(
         &mut self,
         target: MachineTime,
@@ -1081,31 +1108,21 @@ where
         // The bus as every drive last saw it. A drive reads the bus in its own
         // ticks, so the others only need to look again after a change.
         let mut seen_bus = None;
+        let tracing_drive = self.trace_drive_rom_window.is_some();
 
         while self.time < target {
-            // Advance whichever of the C64 and the attached drives is furthest
-            // behind. A drive tick does not advance the C64 clock, so it
-            // re-syncs the bus and `continue`s without touching `self.time` or
-            // the per-frame trace below.
-            if let Some(port) = turns.next() {
-                if let Some(drive) = self.drives[port].as_mut() {
-                    drive.tick_with_iec_bus(&mut self.iec_bus);
-                }
-                turns.drive_ticked(port);
-                self.machine.sync_iec_bus(&mut self.iec_bus);
-                if seen_bus.as_ref() != Some(&self.iec_bus) {
-                    for (other, slot) in self.drives.iter_mut().enumerate() {
-                        if other != port
-                            && let Some(drive) = slot.as_mut()
-                        {
-                            drive.sync_iec_bus(&mut self.iec_bus);
-                        }
-                    }
-                    // The drive that ran may have changed the bus after its own
-                    // last look, so every drive looks again after the computer.
-                    seen_bus = None;
-                }
-                continue;
+            // The drives fall behind until the computer may look at the serial
+            // bus or someone may look at the drives, then take the turns they
+            // are owed. The computer leaves the bus alone in between, so they
+            // see what they would have seen cycle by cycle.
+            if any_drive
+                && (tracing_drive
+                    || self.machine.needs_serial_bus()
+                    || self.machine.phi2_cycles() + 1 >= target.get())
+            {
+                self.run_drives(&mut turns);
+                // Every drive looks at the bus again after the computer.
+                seen_bus = None;
             }
 
             // One bit-bang step per C64 `phi2` cycle: the modem samples PA2

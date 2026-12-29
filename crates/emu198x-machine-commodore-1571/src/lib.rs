@@ -759,6 +759,25 @@ impl Drive1571 {
         completed
     }
 
+    /// Whether the next cycle accesses the VIA on the serial bus.
+    #[must_use]
+    pub fn at_serial_port(&self) -> bool {
+        (0x1800..=0x18FF).contains(&self.board.cpu().addr)
+    }
+
+    /// Advances the drive up to `cycles` CPU cycles, stopping short of one
+    /// that accesses the serial port, and returns how many it ran. Nothing
+    /// else may move the bus meanwhile.
+    pub fn run_to_serial_port(&mut self, cycles: u64, bus: &mut IecBus) -> u64 {
+        for cycle in 0..cycles {
+            if self.at_serial_port() {
+                return cycle;
+            }
+            self.tick_with_iec_bus(bus);
+        }
+        cycles
+    }
+
     pub fn tick_with_iec_bus(&mut self, bus: &mut IecBus) -> bool {
         self.apply_drive_inputs(Some(bus));
         let irq = self.board.via1().irq || self.board.via2().irq;
@@ -3153,5 +3172,120 @@ mod tests {
             Err(err) => err,
         };
         assert!(err.contains("snapshot ROM size mismatch"));
+    }
+
+    /// A small xorshift generator, so a failure repeats.
+    struct Random(u64);
+
+    impl Random {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0 >> 16
+        }
+
+        fn below(&mut self, limit: u64) -> u64 {
+            self.next() % limit
+        }
+
+        fn byte(&mut self) -> u8 {
+            self.next() as u8
+        }
+    }
+
+    /// A program of random loads and stores to `addresses`, for ever.
+    fn random_program(random: &mut Random, addresses: &[u16]) -> Vec<u8> {
+        let mut rom = vec![0xEA; ROM_SIZE];
+        let mut at = 0;
+        // CLI, so the chips' interrupts are taken now and then.
+        rom[at] = if random.below(2) == 0 { 0x58 } else { 0x78 };
+        at += 1;
+        while at < 0x700 {
+            let address =
+                addresses[random.below(addresses.len() as u64) as usize] + random.below(16) as u16;
+            let [low, high] = address.to_le_bytes();
+            let bytes: &[u8] = match random.below(4) {
+                0 => &[0xAD, low, high],
+                1 => &[0xA9, random.byte(), 0x8D, low, high],
+                // Time for a timer to run, with nothing touched.
+                2 => &[0xA2, random.byte(), 0xCA, 0xD0, 0xFD],
+                _ => &[0xE6, random.byte()],
+            };
+            rom[at..at + bytes.len()].copy_from_slice(bytes);
+            at += bytes.len();
+        }
+        rom[at..at + 3].copy_from_slice(&[0x4C, 0x01, 0x80]);
+        rom[0x1000] = 0x40; // RTI
+        for vector in [ROM_SIZE - 6, ROM_SIZE - 2] {
+            rom[vector..vector + 2].copy_from_slice(&[0x00, 0x90]);
+        }
+        rom[ROM_SIZE - 4..ROM_SIZE - 2].copy_from_slice(&[0x00, 0x80]);
+        rom
+    }
+
+    fn chips(drive: &Drive1571) -> String {
+        format!(
+            "{:?} {:?} {:?} {:?}",
+            drive.board.cpu().addr,
+            drive.board.via1(),
+            drive.board.via2(),
+            drive.cia
+        )
+    }
+
+    fn saved(drive: &Drive1571) -> Vec<u8> {
+        postcard::to_allocvec(&drive.snapshot_state()).expect("a drive's state serialises")
+    }
+
+    #[test]
+    fn running_to_the_serial_port_matches_single_cycles() {
+        for seed in 1..=20_u64 {
+            let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            let rom = random_program(&mut random, &[0x0070, 0x1800, 0x1C00, 0x2000, 0x4000]);
+            let mut stepped = Drive1571::new(Drive1571Config { dos_rom: &rom }).expect("valid ROM");
+            let mut run = stepped.clone();
+            let mut stepped_bus = IecBus::new();
+            let mut run_bus = IecBus::new();
+            for turn in 0..400 {
+                // Someone changes the disk. Mounting one is slow.
+                if seed % 5 == 0 && turn == 100 {
+                    let disk = vec![0; D64_STANDARD_SIZE];
+                    for drive in [&mut stepped, &mut run] {
+                        drive
+                            .load_d64_bytes_writable(&disk, true)
+                            .expect("a D64 mounts");
+                    }
+                }
+                // The computer moves its lines between turns.
+                if random.below(3) == 0 {
+                    let lines = random.byte();
+                    for (drive, bus) in [(&mut stepped, &mut stepped_bus), (&mut run, &mut run_bus)]
+                    {
+                        bus.write_cpu_port_a(lines);
+                        drive.sync_iec_bus(bus);
+                    }
+                }
+                let cycles = 1 + random.below(300);
+                for _ in 0..cycles {
+                    stepped.tick_with_iec_bus(&mut stepped_bus);
+                }
+                let mut left = cycles;
+                while left != 0 {
+                    left -= run.run_to_serial_port(left, &mut run_bus);
+                    if left != 0 {
+                        assert!(run.at_serial_port());
+                        run.tick_with_iec_bus(&mut run_bus);
+                        left -= 1;
+                    }
+                }
+                assert_eq!(stepped_bus, run_bus, "seed {seed}, turn {turn}");
+                assert_eq!(chips(&stepped), chips(&run), "seed {seed}, turn {turn}");
+                // A saved state holds the ROM and the disk, so it's slow to make.
+                if turn % 20 == 19 {
+                    assert!(saved(&stepped) == saved(&run), "seed {seed}, turn {turn}");
+                }
+            }
+        }
     }
 }

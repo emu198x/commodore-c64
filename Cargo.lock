@@ -333,6 +333,7 @@ dependencies = [
  "emu198x-mos-via-6522",
  "format198x-commodore-c64-d64",
  "format198x-commodore-c64-g64",
+ "postcard",
  "serde",
  "thiserror 2.0.27",
 ]
@@ -351,6 +352,7 @@ dependencies = [
  "format198x-commodore-c128-d71",
  "format198x-commodore-c64-d64",
  "format198x-commodore-c64-g64",
+ "postcard",
  "serde",
  "thiserror 2.0.27",
 ]
@@ -364,6 +366,7 @@ dependencies = [
  "emu198x-mos-cia-6526",
  "emu198x-western-digital-wd1770",
  "format198x-commodore-c64-d81",
+ "postcard",
  "serde",
  "thiserror 2.0.27",
 ]

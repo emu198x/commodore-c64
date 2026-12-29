@@ -22,6 +22,7 @@ serde = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+postcard = { workspace = true }
 # The white-box rotation tests reach into the shared engine's state.
 emu198x-common-commodore-drive-gcr = { path = "../emu198x-common-commodore-drive-gcr", version = "0.55.0", features = [
     "test-support",

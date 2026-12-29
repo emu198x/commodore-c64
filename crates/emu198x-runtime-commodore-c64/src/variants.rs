@@ -175,6 +175,11 @@ pub trait C64FamilyMachine: Sized + 'static {
     fn tick_with_iec_bus(&mut self, _bus: &mut IecBus) -> bool {
         self.tick()
     }
+    /// Whether the next cycle may read or drive the serial bus, or finish a
+    /// frame, so the drives must be up to date before it.
+    fn needs_serial_bus(&self) -> bool {
+        true
+    }
     /// Bring the serial bus up to date after a drive moved.
     fn sync_iec_bus(&mut self, _bus: &mut IecBus) {}
     /// User port pin M.
@@ -467,6 +472,14 @@ impl C64FamilyMachine for C64 {
 
     fn tick_with_iec_bus(&mut self, bus: &mut IecBus) -> bool {
         Self::tick_with_iec_bus(self, bus)
+    }
+
+    fn needs_serial_bus(&self) -> bool {
+        let vic = self.vic();
+        (0xDD00..=0xDDFF).contains(&self.cpu().addr)
+            || self.supercpu().is_some()
+            || (vic.raster_line() + 1 == vic.model().lines_per_frame()
+                && vic.raster_cycle() + 1 == vic.model().cycles_per_line())
     }
 
     fn sync_iec_bus(&mut self, bus: &mut IecBus) {

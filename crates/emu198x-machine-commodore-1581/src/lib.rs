@@ -224,12 +224,33 @@ impl Drive1581 {
 
     /// Advances one CPU cycle without an IEC bus (standalone/test).
     pub fn tick(&mut self) -> bool {
-        self.step(None)
+        self.step(None, false)
     }
 
     /// Advances one CPU cycle connected to the shared IEC bus.
     pub fn tick_with_iec_bus(&mut self, bus: &mut IecBus) -> bool {
-        self.step(Some(bus))
+        self.step(Some(bus), false)
+    }
+
+    /// Whether the next cycle accesses the CIA on the serial bus.
+    #[must_use]
+    pub fn at_serial_port(&self) -> bool {
+        (0x4000..=0x5FFF).contains(&self.cpu.addr)
+    }
+
+    /// Advances the drive up to `cycles` CPU cycles, stopping short of one
+    /// that accesses the serial port, and returns how many it ran. Nothing
+    /// else may move the bus meanwhile.
+    pub fn run_to_serial_port(&mut self, cycles: u64, bus: &mut IecBus) -> u64 {
+        for cycle in 0..cycles {
+            if self.at_serial_port() {
+                return cycle;
+            }
+            // The first cycle may still move the bus after reading it, so the
+            // second reads it again.
+            self.step(Some(bus), cycle > 1);
+        }
+        cycles
     }
 
     /// Re-folds the drive's IEC output onto the bus without stepping (used by
@@ -239,8 +260,12 @@ impl Drive1581 {
         self.drive_iec_outputs(bus);
     }
 
-    fn step(&mut self, mut bus: Option<&mut IecBus>) -> bool {
-        self.apply_drive_inputs(bus.as_deref());
+    /// One CPU cycle. `settled` says that this cycle is away from the serial
+    /// port and that another, just before it, left every input applied.
+    fn step(&mut self, mut bus: Option<&mut IecBus>, settled: bool) -> bool {
+        if !settled {
+            self.apply_drive_inputs(bus.as_deref());
+        }
         self.cpu.irq = self.cia.irq;
 
         if self.cpu.rw {
@@ -252,12 +277,17 @@ impl Drive1581 {
 
         self.cia.tick();
         self.fdc.tick();
+        self.cycles += 1;
+        if settled {
+            // The CIA's ports carry the bus lines and the side select, so with
+            // the bus still, only an access to the CIA could move either.
+            return completed;
+        }
         self.refresh_mechanics();
         self.apply_drive_inputs(bus.as_deref());
         if let Some(bus) = bus {
             self.drive_iec_outputs(bus);
         }
-        self.cycles += 1;
         completed
     }
 
@@ -556,5 +586,105 @@ mod tests {
             0x85,
             "asserted DATA/CLK/ATN must read as 1 at PB0/PB2/PB7"
         );
+    }
+
+    /// A small xorshift generator, so a failure repeats.
+    struct Random(u64);
+
+    impl Random {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0 >> 16
+        }
+
+        fn below(&mut self, limit: u64) -> u64 {
+            self.next() % limit
+        }
+
+        fn byte(&mut self) -> u8 {
+            self.next() as u8
+        }
+    }
+
+    /// A program of random loads and stores to `addresses`, for ever.
+    fn random_program(random: &mut Random, addresses: &[u16]) -> Vec<u8> {
+        let mut rom = vec![0xEA; ROM_SIZE];
+        let mut at = 0;
+        // CLI, so the chips' interrupts are taken now and then.
+        rom[at] = if random.below(2) == 0 { 0x58 } else { 0x78 };
+        at += 1;
+        while at < 0x700 {
+            let address =
+                addresses[random.below(addresses.len() as u64) as usize] + random.below(16) as u16;
+            let [low, high] = address.to_le_bytes();
+            let bytes: &[u8] = match random.below(4) {
+                0 => &[0xAD, low, high],
+                1 => &[0xA9, random.byte(), 0x8D, low, high],
+                // Time for a timer to run, with nothing touched.
+                2 => &[0xA2, random.byte(), 0xCA, 0xD0, 0xFD],
+                _ => &[0xE6, random.byte()],
+            };
+            rom[at..at + bytes.len()].copy_from_slice(bytes);
+            at += bytes.len();
+        }
+        rom[at..at + 3].copy_from_slice(&[0x4C, 0x01, 0x80]);
+        rom[0x1000] = 0x40; // RTI
+        for vector in [ROM_SIZE - 6, ROM_SIZE - 2] {
+            rom[vector..vector + 2].copy_from_slice(&[0x00, 0x90]);
+        }
+        rom[ROM_SIZE - 4..ROM_SIZE - 2].copy_from_slice(&[0x00, 0x80]);
+        rom
+    }
+
+    fn chips(drive: &Drive1581) -> String {
+        format!("{:?} {:?}", drive.cpu.addr, drive.cia)
+    }
+
+    fn saved(drive: &Drive1581) -> Vec<u8> {
+        postcard::to_allocvec(&drive.snapshot_state()).expect("a drive's state serialises")
+    }
+
+    #[test]
+    fn running_to_the_serial_port_matches_single_cycles() {
+        for seed in 1..=40_u64 {
+            let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            let rom = random_program(&mut random, &[0x0070, 0x4000, 0x4000, 0x6000]);
+            let mut stepped = Drive1581::new(Drive1581Config { dos_rom: &rom }).expect("valid ROM");
+            let mut run = stepped.clone();
+            let mut stepped_bus = IecBus::new();
+            let mut run_bus = IecBus::new();
+            for turn in 0..400 {
+                // The computer moves its lines between turns.
+                if random.below(3) == 0 {
+                    let lines = random.byte();
+                    for (drive, bus) in [(&mut stepped, &mut stepped_bus), (&mut run, &mut run_bus)]
+                    {
+                        bus.write_cpu_port_a(lines);
+                        drive.sync_iec_bus(bus);
+                    }
+                }
+                let cycles = 1 + random.below(300);
+                for _ in 0..cycles {
+                    stepped.tick_with_iec_bus(&mut stepped_bus);
+                }
+                let mut left = cycles;
+                while left != 0 {
+                    left -= run.run_to_serial_port(left, &mut run_bus);
+                    if left != 0 {
+                        assert!(run.at_serial_port());
+                        run.tick_with_iec_bus(&mut run_bus);
+                        left -= 1;
+                    }
+                }
+                assert_eq!(stepped_bus, run_bus, "seed {seed}, turn {turn}");
+                assert_eq!(chips(&stepped), chips(&run), "seed {seed}, turn {turn}");
+                // A saved state holds the ROM and the disk, so it's slow to make.
+                if turn % 20 == 19 {
+                    assert!(saved(&stepped) == saved(&run), "seed {seed}, turn {turn}");
+                }
+            }
+        }
     }
 }
