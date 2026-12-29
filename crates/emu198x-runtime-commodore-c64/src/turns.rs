@@ -55,11 +55,16 @@ impl DriveTurns {
         best.map(|(port, _)| port)
     }
 
-    /// Record one cycle of the drive on `port`.
-    #[inline]
-    pub(crate) fn drive_ticked(&mut self, port: usize) {
+    /// The cycles the drive on `port` is behind the computer.
+    pub(crate) fn owed(&self, port: usize) -> u64 {
+        let behind = self.drives[port].map_or(0, |turn| (-turn.lead).max(0));
+        u64::try_from((behind + self.machine_hz - 1) / self.machine_hz).unwrap_or(u64::MAX)
+    }
+
+    /// Record `cycles` cycles of the drive on `port`.
+    pub(crate) fn drive_ran(&mut self, port: usize, cycles: u64) {
         if let Some(turn) = &mut self.drives[port] {
-            turn.lead += self.machine_hz;
+            turn.lead += self.machine_hz * i128::from(cycles);
         }
     }
 
@@ -120,7 +125,7 @@ mod tests {
                     match expected {
                         Some(port) => {
                             drives[port].as_mut().expect("a fitted drive").0 += 1;
-                            turns.drive_ticked(port);
+                            turns.drive_ran(port, 1);
                         }
                         None => {
                             machine.0 += 1;

@@ -149,6 +149,16 @@ impl IecDrive {
         }
     }
 
+    /// Advances the drive up to `cycles` CPU cycles, stopping short of one that
+    /// accesses the serial port, and returns how many it ran.
+    pub(crate) fn run_to_serial_port(&mut self, cycles: u64, bus: &mut IecBus) -> u64 {
+        match self {
+            Self::C1541(d) => d.run_to_serial_port(cycles, bus),
+            Self::C1571(d) => d.run_to_serial_port(cycles, bus),
+            Self::C1581(d) => d.run_to_serial_port(cycles, bus),
+        }
+    }
+
     /// Re-samples the drive's view of the IEC bus after another participant
     /// drove it this cycle.
     pub(crate) fn sync_iec_bus(&mut self, bus: &mut IecBus) {
