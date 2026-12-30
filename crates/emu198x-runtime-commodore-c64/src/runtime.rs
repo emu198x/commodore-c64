@@ -63,7 +63,7 @@ pub struct C64FamilyRuntime<M: C64FamilyMachine> {
     /// VIC-II's: the C128's 80-column VDC.
     alternate_screen: bool,
     /// Retained DOS ROMs, one slot per drive model, so `set_port_drive` can
-    /// build any model on demand and a reset rebuilds every configured port.
+    /// build any model on demand.
     dos_rom_1541: Option<Vec<u8>>,
     dos_rom_1571: Option<Vec<u8>>,
     dos_rom_1581: Option<Vec<u8>>,
@@ -596,19 +596,14 @@ impl<M: C64FamilyMachine> C64FamilyRuntime<M> {
     }
 
     fn rebuild_machine(&mut self) -> Result<(), MachineError> {
-        self.machine = M::build(self.model, &self.roms)?;
+        let mut machine = M::build(self.model, &self.roms)?;
+        machine.keep_from_before_reset(&self.machine);
+        self.machine = machine;
+        // The serial bus carries the reset to the drives. They stay plugged in,
+        // and their disks stay where they are.
         self.iec_bus = IecBus::new();
-        // Rebuild every configured port from its retained ROM, preserving the
-        // user's per-port model choice across the reset (the drives stay plugged
-        // in, like hardware).
-        let kinds: [Option<DriveKind>; IEC_PORT_COUNT] =
-            std::array::from_fn(|port| self.drives[port].as_ref().map(IecDrive::kind));
-        for (port, kind) in kinds.into_iter().enumerate() {
-            let device = FIRST_IEC_DEVICE + port as u8;
-            self.drives[port] = match kind {
-                Some(kind) => Some(self.make_port_drive(kind, device)?),
-                None => None,
-            };
+        for drive in self.drives.iter_mut().flatten() {
+            drive.restart(&mut self.iec_bus);
         }
         self.drive_cycle_accum = [0; IEC_PORT_COUNT];
         self.time = MachineTime::default();

@@ -187,6 +187,27 @@ impl Drive1541 {
         })
     }
 
+    /// Restarts the drive, as a reset of the computer does over the serial
+    /// bus. It keeps its ROM, its device number, and the disk in it exactly as
+    /// written so far. The caller puts it back on the bus with
+    /// [`sync_iec_bus`](Self::sync_iec_bus).
+    pub fn restart(&mut self) {
+        let mut board = IecDriveBoard::new();
+        board.set_device_number(self.device_number());
+        let mut engine =
+            GcrRotationEngine::new(DriveGeometry::COMMODORE_GCR, INITIAL_HEAD_POSITION);
+        engine.set_surface(self.engine.surface().clone());
+        *self = Self {
+            board,
+            rom: self.rom,
+            disk: self.disk.take(),
+            activity_led: false,
+            engine,
+            recent_io_writes: Vec::new(),
+            cycles: 0,
+        };
+    }
+
     #[must_use]
     pub fn cpu(&self) -> &M6502 {
         self.board.cpu()

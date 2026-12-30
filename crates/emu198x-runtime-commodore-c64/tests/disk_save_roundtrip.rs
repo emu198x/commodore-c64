@@ -9,11 +9,16 @@
 mod common;
 
 use emu198x_common_commodore_c64::timing::TIMING_PAL_BREADBIN;
-use emu198x_runtime_commodore_c64::{C64Runtime, C64SessionQueryProvider, Model, type_string};
-use emu198x_shell::{HeadlessSession, MediaImage, MediaKind, MediaSet};
+use emu198x_runtime_commodore_c64::{
+    C64Runtime, C64SessionQueryProvider, DriveKind, Model, type_string,
+};
+use emu198x_shell::{HeadlessSession, MachineCore, MediaImage, MediaKind, MediaSet, ResetKind};
 use format198x_commodore_c64_d64::{extract_first_prg, parse_directory};
 
-use common::{local_rom_firmware_with_drive, screen_text_lines, wait_for_screen_line_contains};
+use common::{
+    local_rom_firmware_with_all_drives, local_rom_firmware_with_drive, screen_text_lines,
+    wait_for_screen_line_contains,
+};
 
 /// A freshly `c1541`-formatted blank disk (real BAM with every block free) — a
 /// learner's empty work disk. `make_d64`'s synthetic BAM marks no free blocks,
@@ -155,4 +160,49 @@ fn saved_program_loads_back_and_runs() {
         "RUN of the loaded program should print HI on its own line; screen:\n{}",
         lines.join("\n")
     );
+}
+
+/// Reset the computer after a SAVE and the program is still on the disk, for
+/// the drive's own ROM to find after it has started up again.
+#[test]
+#[ignore = "FIXTURE: requires local C64 ROMs plus 1541, 1571, and 1581 DOS ROMs"]
+fn a_saved_program_loads_after_a_reset() {
+    for kind in [DriveKind::C1541, DriveKind::C1571] {
+        let mut runtime =
+            C64Runtime::from_firmware(Model::C64PalBreadbin, &local_rom_firmware_with_all_drives())
+                .expect("local ROMs should construct a C64 runtime with drives");
+        runtime
+            .set_port_drive(8, Some(kind))
+            .expect("the drive's ROM is present");
+        let mut session = HeadlessSession::new_with_query_provider(
+            runtime,
+            u64::from(TIMING_PAL_BREADBIN.cycles_per_frame),
+            C64SessionQueryProvider,
+        );
+        wait_for_screen_line_contains(&mut session, 5, "READY.", 600);
+        let disk = blank_formatted_d64();
+        let mut media = MediaSet::new();
+        media.push(MediaImage::new("drive-8", MediaKind::Disk, &disk).writable(true));
+        session
+            .load_media(&media)
+            .expect("blank disk should mount writable");
+        type_string(&mut session, "10 PRINT \"HI\"\n", 3, 10).expect("typing the program");
+        type_string(&mut session, "SAVE\"GREETING\",8\n", 3, 10).expect("typing SAVE");
+        session.run_frames(900).expect("the drive saves");
+
+        session.machine_mut().reset(ResetKind::Hard);
+
+        wait_for_screen_line_contains(&mut session, 5, "READY.", 600);
+        session.run_frames(100).expect("the drive starts up");
+        type_string(&mut session, "LOAD\"GREETING\",8\n", 3, 10).expect("typing LOAD");
+        session.run_frames(900).expect("the drive loads");
+        type_string(&mut session, "RUN\n", 3, 10).expect("typing RUN");
+        session.run_frames(120).expect("the program runs");
+        let lines = screen_text_lines(&session);
+        assert!(
+            lines.iter().any(|line| line.trim_end() == "HI"),
+            "{kind:?}:\n{}",
+            lines.join("\n")
+        );
+    }
 }

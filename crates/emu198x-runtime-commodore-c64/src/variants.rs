@@ -272,6 +272,12 @@ pub trait C64FamilyMachine: Sized + 'static {
         })
     }
 
+    /// Take over what a reset does not touch in `previous`, the machine this
+    /// one replaces: the C64's tape deck.
+    fn keep_from_before_reset(&mut self, previous: &Self) {
+        let _ = previous;
+    }
+
     /// Put back, after a reset rebuilt the machine, whatever stays plugged in
     /// across one.
     ///
@@ -539,6 +545,10 @@ impl C64FamilyMachine for C64 {
 
     fn command(runtime: &mut C64Runtime, command: &ControlCommand) -> Result<(), MachineError> {
         runtime.c64_command(command)
+    }
+
+    fn keep_from_before_reset(&mut self, previous: &Self) {
+        self.connect_datasette_of(previous);
     }
 
     fn reattach_after_reset(runtime: &mut C64Runtime) -> Result<(), MachineError> {

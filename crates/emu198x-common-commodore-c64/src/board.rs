@@ -1,6 +1,7 @@
 //! Fixed configuration binding over the original family engine.
 use super::*;
 use crate::machine::SuperCpu;
+use emu198x_commodore_datasette::Datasette;
 use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
 use emu198x_mos_cia_6526::Cia6526;
@@ -223,6 +224,14 @@ impl<B: Board> C64Core<B> {
     /// Forward the original `C64::load_tap_bytes` operation.
     pub fn load_tap_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
         self.inner.load_tap_bytes(bytes)
+    }
+    /// Forward the original `C64::datasette` operation.
+    pub fn datasette(&self) -> &Datasette {
+        self.inner.datasette()
+    }
+    /// Forward the original `C64::connect_datasette` operation.
+    pub fn connect_datasette(&mut self, datasette: Datasette) {
+        self.inner.connect_datasette(datasette)
     }
     /// Forward the original `C64::set_tape_play_phase_cycles` operation.
     pub fn set_tape_play_phase_cycles(&mut self, cycles: u32) {
