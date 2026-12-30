@@ -105,23 +105,42 @@ impl Drive1581 {
         let mut rom = [0u8; ROM_SIZE];
         rom.copy_from_slice(config.dos_rom);
 
+        Ok(Self::power_on(rom, DEFAULT_DEVICE_NUMBER))
+    }
+
+    /// A drive with no disk in it, about to run its ROM.
+    fn power_on(rom: [u8; ROM_SIZE], device_number: u8) -> Self {
         let mut cpu = M6502::new();
         cpu.reset();
 
         let mut fdc = Wd1770::new();
         fdc.set_drive(0);
 
-        Ok(Self {
+        Self {
             cpu,
             cia: Cia6526::new(),
             fdc,
             ram: [0; RAM_SIZE],
             rom,
-            device_number: DEFAULT_DEVICE_NUMBER,
+            device_number,
             write_protected: false,
             has_disk: false,
             cycles: 0,
-        })
+        }
+    }
+
+    /// Restarts the drive, as a reset of the computer does over the serial
+    /// bus. It keeps its ROM, its device number, and the disk in it exactly as
+    /// written so far. The caller puts it back on the bus with
+    /// [`sync_iec_bus`](Self::sync_iec_bus).
+    pub fn restart(&mut self) {
+        let mut restarted = Self::power_on(self.rom, self.device_number);
+        if let Some(disk) = self.fdc.eject_disk(0) {
+            restarted.fdc.insert_disk(0, disk);
+            restarted.write_protected = self.write_protected;
+            restarted.has_disk = true;
+        }
+        *self = restarted;
     }
 
     #[must_use]

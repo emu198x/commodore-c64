@@ -418,6 +418,22 @@ impl C64 {
             Self::NtscC64c(m) => m.load_tap_bytes(bytes),
         }
     }
+    /// Plug in the tape deck `other` has, with the tape in it.
+    pub fn connect_datasette_of(&mut self, other: &Self) {
+        let datasette = match other {
+            Self::PalBreadbin(m) => m.datasette(),
+            Self::NtscBreadbin(m) => m.datasette(),
+            Self::PalC64c(m) => m.datasette(),
+            Self::NtscC64c(m) => m.datasette(),
+        }
+        .clone();
+        match self {
+            Self::PalBreadbin(m) => m.connect_datasette(datasette),
+            Self::NtscBreadbin(m) => m.connect_datasette(datasette),
+            Self::PalC64c(m) => m.connect_datasette(datasette),
+            Self::NtscC64c(m) => m.connect_datasette(datasette),
+        }
+    }
     pub fn set_tape_play_phase_cycles(&mut self, cycles: u32) {
         match self {
             Self::PalBreadbin(m) => m.set_tape_play_phase_cycles(cycles),

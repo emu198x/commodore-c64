@@ -95,6 +95,17 @@ impl IecDrive {
         Ok(drive)
     }
 
+    /// Restarts the drive and syncs it onto `bus`. Its disk stays in, with what
+    /// has been written to it.
+    pub(crate) fn restart(&mut self, bus: &mut IecBus) {
+        match self {
+            Self::C1541(d) => d.restart(),
+            Self::C1571(d) => d.restart(),
+            Self::C1581(d) => d.restart(),
+        }
+        self.sync_iec_bus(bus);
+    }
+
     /// The drive model.
     #[must_use]
     pub(crate) const fn kind(&self) -> DriveKind {

@@ -920,6 +920,19 @@ impl C64 {
         Ok(())
     }
 
+    /// The tape deck, with the tape in it.
+    #[must_use]
+    pub const fn datasette(&self) -> &Datasette {
+        &self.datasette
+    }
+
+    /// Plugs in `datasette` in place of the tape deck. The computer's motor
+    /// and write lines take effect on it at once.
+    pub fn connect_datasette(&mut self, datasette: Datasette) {
+        self.datasette = datasette;
+        self.refresh_datasette_port_lines();
+    }
+
     /// Sets a one-shot extra tape-motor spin-up delay (phi2 cycles) for
     /// the next motor start — the moment within a frame the user pressed
     /// PLAY. Shifts the whole tape timeline for phase-sensitive loaders.
