@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.58.7](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.58.6...emu198x-runtime-commodore-c64-v0.58.7) - 2026-12-30
+
+### Fixed
+
+- *(c64)* leave the tape and disks in place when the computer is reset
+
 ## [0.58.6](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.58.5...emu198x-runtime-commodore-c64-v0.58.6) - 2026-12-29
 
 ### Performance
