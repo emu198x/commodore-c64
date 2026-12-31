@@ -197,6 +197,10 @@ impl<B: Board> C64Core<B> {
     pub fn take_audio_buffer(&mut self) -> Vec<f32> {
         self.inner.take_audio_buffer()
     }
+    /// Forward the `C64::drain_audio_into` operation.
+    pub fn drain_audio_into(&mut self, out: &mut Vec<f32>) {
+        self.inner.drain_audio_into(out)
+    }
     /// Forward the original `C64::take_audio_channel_buffers` operation.
     pub fn take_audio_channel_buffers(&mut self) -> [Vec<f32>; 3] {
         self.inner.take_audio_channel_buffers()

@@ -127,6 +127,10 @@ impl<B: Board> C128Core<B> {
     pub fn take_audio_buffer(&mut self) -> Vec<f32> {
         self.inner.take_audio_buffer()
     }
+    /// Forward the `C128::drain_audio_into` operation.
+    pub fn drain_audio_into(&mut self, out: &mut Vec<f32>) {
+        self.inner.drain_audio_into(out)
+    }
     /// Forward the original `C128::phi2_cycles` operation.
     pub fn phi2_cycles(&self) -> u64 {
         self.inner.phi2_cycles()

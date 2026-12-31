@@ -5,7 +5,8 @@ mod common;
 use emu198x_mos_vic_ii::palette::PALETTE;
 use emu198x_runtime_commodore_c64::{C64Runtime, Model};
 use emu198x_shell::{
-    HostIo, MachineCore, MachineError, MachineTime, NullAudioSink, NullTraceSink, ResetKind,
+    AudioPacket, AudioSink, HostIo, MachineCore, MachineError, MachineTime, NullAudioSink,
+    NullTraceSink, ResetKind,
 };
 
 use common::{FrameCollector, blank_firmware, blank_firmware_with_drive};
@@ -489,6 +490,46 @@ fn runtime_drains_sid_voice_buffers_at_frame_boundary() {
     assert!(
         channels.iter().all(Vec::is_empty),
         "runtime must not retain diagnostic voice samples after frame output"
+    );
+}
+
+/// The address and length of each packet pushed.
+#[derive(Default)]
+struct PacketBuffers(Vec<(usize, usize)>);
+
+impl AudioSink for PacketBuffers {
+    fn push_audio(&mut self, packet: AudioPacket<'_>) -> Result<(), MachineError> {
+        self.0
+            .push((packet.samples.as_ptr() as usize, packet.samples.len()));
+        Ok(())
+    }
+}
+
+#[test]
+fn runtime_reuses_one_audio_buffer_for_every_frame() {
+    let mut runtime = C64Runtime::from_firmware(Model::C64PalBreadbin, &blank_firmware())
+        .expect("blank C64 firmware should construct a runtime");
+    let mut packets = PacketBuffers::default();
+    for _ in 0..8 {
+        runtime
+            .run_frame(&mut HostIo {
+                input_events: &[],
+                frame_sink: &mut FrameCollector::default(),
+                audio_sink: &mut packets,
+                trace_sink: &mut NullTraceSink,
+            })
+            .expect("blank C64 runtime should complete a frame");
+    }
+
+    assert_eq!(packets.0.len(), 8);
+    // The first two frames grow it to a frame's length.
+    let settled = packets.0[2].0;
+    assert!(
+        packets.0[2..]
+            .iter()
+            .all(|&(address, _)| address == settled),
+        "audio buffers moved: {:x?}",
+        packets.0
     );
 }
 

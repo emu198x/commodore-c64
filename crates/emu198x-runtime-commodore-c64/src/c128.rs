@@ -208,6 +208,10 @@ impl C64FamilyMachine for C128 {
         Self::take_audio_buffer(self)
     }
 
+    fn drain_audio_into(&mut self, out: &mut Vec<f32>) {
+        Self::drain_audio_into(self, out);
+    }
+
     fn audio_sample_rate(&self) -> u32 {
         Self::audio_sample_rate(self)
     }

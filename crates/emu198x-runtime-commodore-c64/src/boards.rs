@@ -362,6 +362,14 @@ impl C64 {
             Self::NtscC64c(m) => m.take_audio_buffer(),
         }
     }
+    pub fn drain_audio_into(&mut self, out: &mut Vec<f32>) {
+        match self {
+            Self::PalBreadbin(m) => m.drain_audio_into(out),
+            Self::NtscBreadbin(m) => m.drain_audio_into(out),
+            Self::PalC64c(m) => m.drain_audio_into(out),
+            Self::NtscC64c(m) => m.drain_audio_into(out),
+        }
+    }
     pub fn take_audio_channel_buffers(&mut self) -> [Vec<f32>; 3] {
         match self {
             Self::PalBreadbin(m) => m.take_audio_channel_buffers(),
@@ -994,6 +1002,12 @@ impl C128 {
         match self {
             Self::Pal(m) => m.take_audio_buffer(),
             Self::Ntsc(m) => m.take_audio_buffer(),
+        }
+    }
+    pub fn drain_audio_into(&mut self, out: &mut Vec<f32>) {
+        match self {
+            Self::Pal(m) => m.drain_audio_into(out),
+            Self::Ntsc(m) => m.drain_audio_into(out),
         }
     }
     pub fn phi2_cycles(&self) -> u64 {

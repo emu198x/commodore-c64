@@ -31,3 +31,9 @@ byte and refresh counter
 ([emu198x#1713](https://github.com/emu198x/emu198x/issues/1713)). Every picture,
 sample and time delta is byte-identical to version 24. Each state grew by two
 bytes.
+
+The four C128 files were saved again, still at version 25, when the runtime
+stopped keeping every C128 voice sample since power-on
+([emu198x#3026](https://github.com/emu198x/emu198x/issues/3026)). Every picture,
+sample and time delta is byte-identical. The states lost that backlog and
+nothing else: a save with it still restores, and reaches the new final state.

@@ -92,6 +92,8 @@ pub struct C64FamilyRuntime<M: C64FamilyMachine> {
     mouse_1351_port: Option<u8>,
     iec_bus: IecBus,
     rgba_framebuffer: Vec<u8>,
+    /// The frame's mixed audio on its way to the host, reused every frame.
+    audio_buffer: Vec<f32>,
     /// ESP-AT modem bridged to a real TCP socket, hanging off the user port
     /// (CIA #2 PA2 = pin M, computer TX; PB0 = pin C, computer RX). `None`
     /// leaves the port's pull-ups idling both lines high, as with nothing
@@ -376,6 +378,7 @@ impl<M: C64FamilyMachine> C64FamilyRuntime<M> {
             mouse_1351_port: None,
             iec_bus: IecBus::new(),
             rgba_framebuffer,
+            audio_buffer: Vec::new(),
             esp_at_tcp_bridge: None,
             user_port_joysticks: None,
             uci_poll_countdown: UCI_POLL_INTERVAL,
@@ -1226,18 +1229,17 @@ where
 
             if frame_complete {
                 self.emit_frame(host)?;
-                let audio = self.machine.take_audio_buffer();
                 // Per-voice SID samples are diagnostic stems generated beside
-                // the mixed stream. They currently have no shell sink, but
-                // must still be drained on the same boundary so long-running
-                // sessions do not retain every sample since power-on.
-                self.machine.drain_audio_stems();
-                if !audio.is_empty() {
+                // the mixed stream. They have no shell sink, so this discards
+                // them on the same boundary: long-running sessions must not
+                // retain every sample since power-on.
+                self.machine.drain_audio_into(&mut self.audio_buffer);
+                if !self.audio_buffer.is_empty() {
                     host.audio_sink.push_audio(AudioPacket {
                         timestamp: self.time,
                         sample_rate: self.machine.audio_sample_rate(),
                         channels: 1,
-                        samples: &audio,
+                        samples: &self.audio_buffer,
                     })?;
                 }
                 if one_frame {
