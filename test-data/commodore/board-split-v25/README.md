@@ -39,7 +39,7 @@ sample and time delta is byte-identical. The states lost that backlog and
 nothing else: a save with it still restores, and reaches the new final state.
 
 Later versions are checked against these same files. A C64 now saves at version
-27, which adds the paddle conversion in progress to the end
+28, which adds the paddle conversion and REU transfer in progress to the end
 ([emu198x#2526](https://github.com/emu198x/emu198x/issues/2526)). The test
 expects every byte of the version-25 state after the version number, and loads
 these files as earlier saves.

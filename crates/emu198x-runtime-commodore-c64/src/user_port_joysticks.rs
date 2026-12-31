@@ -352,7 +352,7 @@ mod tests {
         let with = runtime.snapshot().expect("with an adapter");
         runtime.set_user_port_joysticks(None);
         let without = runtime.snapshot().expect("without");
-        assert_eq!((with[0], without[0]), (27, 27));
+        assert_eq!((with[0], without[0]), (28, 28));
         assert!(with.len() > without.len());
 
         let mut restored = C64Runtime::blank(Model::ALL[0]);

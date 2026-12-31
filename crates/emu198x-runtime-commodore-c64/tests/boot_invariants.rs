@@ -145,9 +145,10 @@ fn snapshot_round_trip_is_fixed_point_after_warmup() -> Result<(), Box<dyn Error
 /// version 22 the 1351 mouse's motion waiting for the next frame,
 /// version 23 each SID voice's envelope hold at zero, version 24 its
 /// envelope pipelines, version 25 the VIC-II's Phi1 byte and refresh
-/// counter (#1713), and version 27 the paddle conversion in progress (#2526).
+/// counter (#1713), version 27 the paddle conversion in progress, and version 28
+/// the REU transfer in progress (#2526).
 #[test]
-fn snapshot_envelope_version_is_locked_at_v27() -> Result<(), Box<dyn Error>> {
+fn snapshot_envelope_version_is_locked_at_v28() -> Result<(), Box<dyn Error>> {
     let runtime = C64Runtime::new(
         Model::C64PalBreadbin,
         vec![0; KERNAL_SIZE],
@@ -158,8 +159,8 @@ fn snapshot_envelope_version_is_locked_at_v27() -> Result<(), Box<dyn Error>> {
     let bytes = runtime.snapshot()?;
     assert!(!bytes.is_empty(), "snapshot must have a non-empty envelope");
     assert_eq!(
-        bytes[0], 27,
-        "C64 snapshot envelope version should be 27 (got {})",
+        bytes[0], 28,
+        "C64 snapshot envelope version should be 28 (got {})",
         bytes[0]
     );
     Ok(())

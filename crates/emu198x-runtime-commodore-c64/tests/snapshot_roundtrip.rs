@@ -610,6 +610,54 @@ fn snapshot_round_trip_preserves_ram_expansion_and_mouse_bookkeeping() {
     );
 }
 
+/// A machine with a 512K REU a little way into storing 2K from $C000.
+fn runtime_mid_transfer() -> C64Runtime {
+    let mut runtime = C64Runtime::from_firmware(Model::C64PalBreadbin, &blank_firmware())
+        .expect("blank C64 firmware should construct a runtime");
+    runtime.set_reu(Some(512));
+    let machine = runtime.machine_mut();
+    for (addr, value) in [
+        (0xDF02, 0x00),
+        (0xDF03, 0xC0),
+        (0xDF07, 0x00),
+        (0xDF08, 0x08),
+    ] {
+        machine.cpu_write(addr, value);
+    }
+    machine.cpu_write(0xDF01, 0x90);
+    machine.advance_phi2_cycles(100);
+    runtime
+}
+
+#[test]
+fn a_reu_transfer_continues_after_a_restore() {
+    let mut original = runtime_mid_transfer();
+    // The controller is busy, so its registers don't answer.
+    assert_ne!(original.machine_mut().cpu_read(0xDF08), 0x07);
+    let snapshot = original.snapshot().expect("snapshot");
+    let mut restored = C64Runtime::blank(Model::C64PalBreadbin);
+    restored.restore(&snapshot).expect("restore");
+    assert_eq!(restored.snapshot().expect("fixed point"), snapshot);
+    for runtime in [&mut original, &mut restored] {
+        runtime.machine_mut().advance_phi2_cycles(5_000);
+        assert_eq!(runtime.machine_mut().cpu_read(0xDF03), 0xC8);
+    }
+    assert!(original.snapshot().expect("original") == restored.snapshot().expect("restored"));
+}
+
+#[test]
+fn a_version_27_save_loads_with_no_reu_transfer_in_progress() {
+    let mut original = runtime_mid_transfer();
+    original.machine_mut().advance_phi2_cycles(5_000);
+    let mut old = original.snapshot().expect("snapshot");
+    // Version 28 added what the REU has seen of the VIC-II, and the transfer.
+    old.truncate(old.len() - 3);
+    old[0] = 27;
+    let mut restored = C64Runtime::blank(Model::C64PalBreadbin);
+    restored.restore(&old).expect("restore");
+    assert_eq!(restored.machine_mut().cpu_read(0xDF03), 0xC8);
+}
+
 /// A synthetic stand-in for the CMD ROM: 64 KB whose reset vector points at
 /// a `BRA *` loop through the boot map. The real ROM is never committed.
 fn supercpu_rom() -> Vec<u8> {
@@ -686,7 +734,7 @@ fn restore_rejects_old_schema_before_decoding_its_payload() {
         .expect_err("version 24 snapshot should be rejected before payload decode");
     assert!(
         matches!(err, MachineError::InvalidSnapshot { ref reason }
-            if reason == "unsupported snapshot version 24; expected 25 to 27"),
+            if reason == "unsupported snapshot version 24; expected 25 to 28"),
         "unexpected error variant: {err:?}",
     );
 }
