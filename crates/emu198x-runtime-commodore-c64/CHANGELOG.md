@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.58.9](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.58.8...emu198x-runtime-commodore-c64-v0.58.9) - 2026-12-31
+
+### Added
+
+- load from disk on the Commodore 128
+
+### Fixed
+
+- start a newly chosen disk drive now, not from switch-on
+
 ## [0.58.8](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.58.7...emu198x-runtime-commodore-c64-v0.58.8) - 2026-12-31
 
 ### Fixed
