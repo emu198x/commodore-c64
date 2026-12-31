@@ -136,7 +136,7 @@ const NO_TRANSFER: [u8; 3] = [0; 3];
 
 /// Persistable C64 runtime envelope. Wraps the machine's chip snapshot with the
 /// surrounding runtime context (model identifier, time, the live IEC bus state,
-/// the per-port drive snapshots, each port's cycle-accumulator phase, and the
+/// the per-port drive snapshots, when each drive was switched on, and the
 /// expansion bookkeeping a reset rebuilds from).
 ///
 /// Generic over the machine's own snapshot type, so a C64's envelope encodes

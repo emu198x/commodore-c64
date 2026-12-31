@@ -72,7 +72,8 @@ pub struct C64FamilyRuntime<M: C64FamilyMachine> {
     /// default layout is a 1541 on device 8 and, when its ROM is present, a 1581
     /// on device 9, so both can be on the bus at once.
     drives: [Option<IecDrive>; IEC_PORT_COUNT],
-    /// Per-port cycle-accumulator phase, carried across snapshots.
+    /// How far the computer had run when each port's drive was switched on, in
+    /// that drive's cycles. Carried across snapshots.
     drive_cycle_accum: [u64; IEC_PORT_COUNT],
     /// Raw `.crt` image of the inserted cartridge, retained so a reset (which
     /// rebuilds the machine from ROMs) can re-insert it, matching hardware where
@@ -309,7 +310,11 @@ impl C64Runtime {
             reason: format!("IEC device {device} out of range (8-11)"),
         })?;
         self.drives[port] = match kind {
-            Some(kind) => Some(self.make_port_drive(kind, device)?),
+            Some(kind) => {
+                let drive = self.make_port_drive(kind, device)?;
+                self.drive_cycle_accum[port] = self.now_in_cycles_at(drive.cpu_hz());
+                Some(drive)
+            }
             None => {
                 // Release the emptied port's lines, or its last low pull on
                 // CLOCK/DATA stays folded into the shared bus and jams it.
@@ -317,7 +322,6 @@ impl C64Runtime {
                 None
             }
         };
-        self.drive_cycle_accum[port] = 0;
         Ok(())
     }
 
@@ -392,6 +396,12 @@ impl<M: C64FamilyMachine> C64FamilyRuntime<M> {
     #[must_use]
     pub fn model(&self) -> M::Model {
         self.model
+    }
+
+    /// How far the computer has run, in cycles of a clock of `hz`.
+    fn now_in_cycles_at(&self, hz: u64) -> u64 {
+        let cycles = u128::from(self.machine.phi2_cycles()) * u128::from(hz);
+        u64::try_from(cycles / u128::from(self.machine.timing().cpu_hz)).unwrap_or(u64::MAX)
     }
 
     /// Builds one drive of `kind` for `device` from the retained DOS ROM,
@@ -555,7 +565,7 @@ impl<M: C64FamilyMachine> C64FamilyRuntime<M> {
         std::array::from_fn(|port| self.drives[port].as_ref().map(IecDrive::snapshot))
     }
 
-    /// Per-port cycle-accumulator phase for the snapshot envelope.
+    /// When each port's drive was switched on, for the snapshot envelope.
     #[must_use]
     pub(crate) fn drive_cycle_accum_all(&self) -> [u64; IEC_PORT_COUNT] {
         self.drive_cycle_accum
@@ -1100,7 +1110,8 @@ where
             self.machine.timing().cpu_hz,
             std::array::from_fn(|port| {
                 let drive = self.drives[port].as_ref()?;
-                Some((drive.cycles(), drive.cpu_hz()))
+                let cycles = self.drive_cycle_accum[port] + drive.cycles();
+                Some((cycles, drive.cpu_hz()))
             }),
         );
         // The bus as every drive last saw it. A drive reads the bus in its own
