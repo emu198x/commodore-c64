@@ -14,6 +14,7 @@ pub mod machine;
 pub mod memory;
 mod pots;
 mod prg_loader;
+mod reu;
 mod serde_skip_audit;
 
 pub use config::{C64Config, C64Model};

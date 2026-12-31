@@ -17,6 +17,7 @@ use crate::freeze_cart::FreezeCart;
 use crate::keyboard::KeyboardMatrix;
 use crate::memory::{C64Memory, C64MemorySnapshot, CartBankPair, CartBanking, MemoryInitError};
 use crate::pots::{PotConversion, PotSource};
+use crate::reu::{DmaAccess, Reu, Stage};
 
 mod supercpu;
 mod user_port;
@@ -93,6 +94,11 @@ pub struct C64 {
     paddles: [[u8; 2]; 2],
     /// The paddle conversion in progress, saved in [`C64Extras`].
     pots: PotConversion,
+    /// Sprite 0's DMA was on when last decided. This and the next field are
+    /// kept for the REU, and saved in [`C64Extras`].
+    sprite_0_dma: bool,
+    /// Cycles for which the REU has seen BA low, up to 2.
+    reu_ba_low: u8,
     /// A 1351 proportional mouse per control port (index 0 = port 1, 1 =
     /// port 2), `None` when nothing is plugged in. A plugged mouse overrides
     /// that port's paddle pots and adds its two button lines. Host momentary
@@ -195,6 +201,10 @@ impl JoystickState {
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct C64Extras {
     pots: PotConversion,
+    sprite_0_dma: bool,
+    reu_ba_low: u8,
+    /// The REU transfer in progress.
+    reu_transfer: Option<Stage>,
 }
 
 /// A Commodore 1351 proportional mouse plugged into one control port.
@@ -503,6 +513,8 @@ impl C64 {
             joysticks: [JoystickState::default(); 2],
             paddles: [[0xFF; 2]; 2],
             pots: PotConversion::default(),
+            sprite_0_dma: false,
+            reu_ba_low: 0,
             mice: [None; 2],
             phi2_cycles: 0,
             frame_count: 0,
@@ -556,15 +568,15 @@ impl C64 {
     /// consumed. Ticks off the current instruction boundary, then on to the
     /// next — the two-phase shape the other 6502 cores use, so a one-cycle
     /// boundary flag never over- or under-runs the step. Bounded against a
-    /// wedged CPU.
+    /// wedged CPU, not counting cycles in which a REU transfer holds it.
     pub fn step_instruction(&mut self) -> u64 {
         let start = self.phi2_cycles;
-        let cap = start + 1024;
-        while self.cpu.instruction_complete() && self.phi2_cycles < cap {
-            self.tick();
-        }
-        while !self.cpu.instruction_complete() && self.phi2_cycles < cap {
-            self.tick();
+        let mut left = 1024;
+        for boundary in [true, false] {
+            while self.cpu.instruction_complete() == boundary && left > 0 {
+                left -= u32::from(!self.reu_dma_active());
+                self.tick();
+            }
         }
         self.phi2_cycles - start
     }
@@ -1073,11 +1085,15 @@ impl C64 {
         self.cia2.tick();
         self.tick_pots();
         self.refresh_vic_bank();
-        self.cpu.irq = self.vic.irq || self.cia1.irq || self.memory.reu_irq();
+        self.watch_ba_for_reu();
+        self.cpu.irq = self.vic.irq || self.cia1.irq || self.reu_irq();
         self.cpu.nmi = self.cia2.irq || self.restore_nmi || self.memory.freeze_cart_nmi();
-        self.cpu.rdy = !self.vic.ba_low || !self.cpu.rw;
+        let dma = self.reu_dma_active();
+        self.cpu.rdy = !(self.vic.ba_low || dma) || !self.cpu.rw;
 
-        if let Some(scpu) = self.supercpu.take() {
+        if dma {
+            self.tick_reu(None);
+        } else if let Some(scpu) = self.supercpu.take() {
             self.supercpu = Some(self.tick_supercpu(scpu));
         } else if self.cpu.rdy {
             if self.cpu.rw {
@@ -1115,11 +1131,15 @@ impl C64 {
         self.cia2.tick();
         self.tick_pots();
         self.refresh_vic_bank();
-        self.cpu.irq = self.vic.irq || self.cia1.irq || self.memory.reu_irq();
+        self.watch_ba_for_reu();
+        self.cpu.irq = self.vic.irq || self.cia1.irq || self.reu_irq();
         self.cpu.nmi = self.cia2.irq || self.restore_nmi || self.memory.freeze_cart_nmi();
-        self.cpu.rdy = !self.vic.ba_low || !self.cpu.rw;
+        let dma = self.reu_dma_active();
+        self.cpu.rdy = !(self.vic.ba_low || dma) || !self.cpu.rw;
 
-        if let Some(scpu) = self.supercpu.take() {
+        if dma {
+            self.tick_reu(Some(bus));
+        } else if let Some(scpu) = self.supercpu.take() {
             self.supercpu = Some(self.tick_supercpu(scpu));
         } else if self.cpu.rdy {
             if self.cpu.rw {
@@ -1143,14 +1163,103 @@ impl C64 {
         false
     }
 
+    fn reu_irq(&self) -> bool {
+        self.memory.reu().is_some_and(Reu::irq)
+    }
+
+    fn reu_ff00_write(&mut self) {
+        if let Some(reu) = self.memory.reu_mut() {
+            reu.ff00_write();
+        }
+    }
+
+    /// Whether a REU transfer is holding the CPU.
+    fn reu_dma_active(&self) -> bool {
+        self.memory
+            .reu()
+            .is_some_and(|reu| reu.transfer().is_some())
+    }
+
+    /// Count the cycles for which the REU has seen BA low, up to 2.
+    ///
+    /// Sprite 0 pulls BA low three cycles before its pointer fetch, and that
+    /// is also the cycle that decides whether its DMA is on. When it has just
+    /// come on, BA falls too late in the cycle for the REU to see. The VIC-II
+    /// doesn't report DMA by sprite, so this takes it as already on if BA was
+    /// low for it on the line before. That is wrong only where sprite 0 starts
+    /// again on the line after it ended.
+    fn watch_ba_for_reu(&mut self) {
+        let mut low = self.vic.ba_low;
+        // The cycle is 55 on a PAL chip and 56 on an NTSC one, and the VIC-II
+        // has already moved on to the next.
+        let ntsc = u8::from(self.vic.model().cycles_per_line() > 63);
+        if self.vic.raster_cycle() == 56 + ntsc {
+            let on = self.vic.sprite_ba_is_low();
+            low &= !on || self.sprite_0_dma;
+            self.sprite_0_dma = on;
+        }
+        self.reu_ba_low = if low { (self.reu_ba_low + 1).min(2) } else { 0 };
+    }
+
+    /// Run one cycle of the REU transfer that is holding the CPU.
+    fn tick_reu(&mut self, mut bus: Option<&mut IecBus>) {
+        let Some(reu) = self.memory.reu_mut() else {
+            return;
+        };
+        let access = reu.next_access();
+        if reu.begin_cycle(self.reu_ba_low, self.vic.aec_is_low()) {
+            let data = match access {
+                DmaAccess::None => 0xFF,
+                DmaAccess::Read(addr) => self.dma_read(addr, bus.as_deref_mut()),
+                DmaAccess::Write(addr, value) => {
+                    self.dma_write(addr, value, bus);
+                    value
+                }
+            };
+            if let Some(reu) = self.memory.reu_mut() {
+                reu.finish_access(data);
+            }
+        }
+        // /DMA takes the CPU off the bus at once, but it stops only at a read.
+        // The second write of a read-modify-write that started the transfer
+        // therefore goes nowhere.
+        if self.cpu.rdy && self.supercpu.is_none() {
+            self.cpu.tick();
+        }
+    }
+
+    /// A read by the REU, which sees what the CPU would except that $0000 and
+    /// $0001 are RAM: the port is inside the CPU.
+    fn dma_read(&mut self, addr: u16, bus: Option<&mut IecBus>) -> u8 {
+        match (addr, bus) {
+            (0x0000 | 0x0001, _) => self.memory.ram_read(addr),
+            (_, Some(bus)) => self.cpu_read_with_iec_bus(addr, bus),
+            (_, None) => self.cpu_read(addr),
+        }
+    }
+
+    /// A write by the REU. See [`Self::dma_read`].
+    fn dma_write(&mut self, addr: u16, value: u8, bus: Option<&mut IecBus>) {
+        match (addr, bus) {
+            (0x0000 | 0x0001, _) => self.memory.ram_write(addr, value),
+            (_, Some(bus)) => self.cpu_write_with_iec_bus(addr, value, bus),
+            (_, None) => self.cpu_write(addr, value),
+        }
+    }
+
     /// Sample the CPU side of the shared Phi2 data bus without triggering I/O
     /// read side effects. Reads resolve through the current PLA mapping;
     /// writes retain the byte already driven on the CPU data pins.
     fn vic_phi2_bus(&self) -> VicPhi2Bus {
-        let cpu_data = if self.cpu.rw {
-            self.peek(self.cpu.addr)
-        } else {
-            self.cpu.data
+        let access = match self.memory.reu().filter(|reu| reu.transfer().is_some()) {
+            Some(reu) => reu.next_access(),
+            None if self.cpu.rw => DmaAccess::Read(self.cpu.addr),
+            None => DmaAccess::Write(self.cpu.addr, self.cpu.data),
+        };
+        let cpu_data = match access {
+            DmaAccess::Read(addr) => self.peek(addr),
+            DmaAccess::Write(_, value) => value,
+            DmaAccess::None => 0xFF,
         };
         VicPhi2Bus { cpu_data }
     }
@@ -1270,7 +1379,7 @@ impl C64 {
     ///
     /// State that only [`C64Extras`] holds is rebuilt: the paddle conversion
     /// in progress resumes as if the port switch and the paddles had not moved
-    /// since it began.
+    /// since it began, and no REU transfer is in progress.
     ///
     /// # Errors
     ///
@@ -1304,6 +1413,8 @@ impl C64 {
         self.frame_count = snapshot.frame_count;
         self.supercpu = snapshot.supercpu;
         self.pots = PotConversion::as_if_steady(self.phi2_cycles, self.pot_sources());
+        self.sprite_0_dma = false;
+        self.reu_ba_low = 0;
         self.refresh_keyboard_scan();
         // The saved VIC bank is the output used by the next fetch, which can
         // differ from CIA2's selected bank during a C64C glue-logic transient.
@@ -1315,13 +1426,23 @@ impl C64 {
     /// Captures the state [`C64Snapshot`] doesn't hold.
     #[must_use]
     pub fn snapshot_extras(&self) -> C64Extras {
-        C64Extras { pots: self.pots }
+        C64Extras {
+            pots: self.pots,
+            sprite_0_dma: self.sprite_0_dma,
+            reu_ba_low: self.reu_ba_low,
+            reu_transfer: self.memory.reu().and_then(Reu::transfer),
+        }
     }
 
     /// Restores [`Self::snapshot_extras`], after [`Self::restore_snapshot_state`]
     /// has restored the state saved with them.
     pub fn restore_snapshot_extras(&mut self, extras: C64Extras) {
         self.pots = extras.pots;
+        self.sprite_0_dma = extras.sprite_0_dma;
+        self.reu_ba_low = extras.reu_ba_low;
+        if let Some(reu) = self.memory.reu_mut() {
+            reu.set_transfer(extras.reu_transfer);
+        }
     }
 
     /// CPU-visible read through banked memory and the current board I/O state.
@@ -1369,7 +1490,7 @@ impl C64 {
             self.refresh_datasette_port_lines();
         }
         if addr == 0xFF00 {
-            self.memory.reu_ff00_write();
+            self.reu_ff00_write();
         }
     }
 
@@ -1391,7 +1512,7 @@ impl C64 {
             self.refresh_datasette_port_lines();
         }
         if addr == 0xFF00 {
-            self.memory.reu_ff00_write();
+            self.reu_ff00_write();
         }
     }
 
@@ -1435,7 +1556,7 @@ impl C64 {
                 .memory
                 .freeze_cart_io_read(addr)
                 .or_else(|| self.memory.easyflash_io2_read(addr))
-                .or_else(|| self.memory.reu_read(addr))
+                .or_else(|| self.memory.reu_mut()?.read(addr))
                 .or_else(|| self.memory.georam_read(addr))
                 .unwrap_or_else(|| self.vic.phi1_data()),
             _ => 0xFF,
@@ -2000,6 +2121,21 @@ mod tests {
         machine.cpu_write(0xDF08, (len >> 8) as u8);
     }
 
+    /// Run until the REU has finished. Returns the cycles that took.
+    fn finish_reu(machine: &mut C64) -> u64 {
+        let start = machine.phi2_cycles();
+        while machine.reu_dma_active() {
+            machine.tick();
+        }
+        machine.phi2_cycles() - start
+    }
+
+    /// Start a REU transfer and run until it has finished.
+    fn run_reu(machine: &mut C64, command: u8) -> u64 {
+        machine.cpu_write(0xDF01, command);
+        finish_reu(machine)
+    }
+
     #[test]
     fn reu_stash_and_fetch_round_trips_c64_ram() {
         let mut machine = stub_machine(C64Model::PalBreadbin);
@@ -2013,14 +2149,14 @@ mod tests {
 
         // Stash C64 $C000..$C003 → REU $000000 (execute now, type 0).
         program_reu(&mut machine, 0xC000, 0x000000, 4);
-        machine.cpu_write(0xDF01, 0x90);
+        run_reu(&mut machine, 0x90);
 
         // Wipe the C64 copy, then fetch it back from the REU (type 1).
         for i in 0..4 {
             machine.cpu_write(0xC000 + i, 0);
         }
         program_reu(&mut machine, 0xC000, 0x000000, 4);
-        machine.cpu_write(0xDF01, 0x91);
+        run_reu(&mut machine, 0x91);
 
         for (i, &b) in payload.iter().enumerate() {
             assert_eq!(machine.cpu_read(0xC000 + i as u16), b);
@@ -2041,12 +2177,13 @@ mod tests {
 
         // A write to $FF00 fires it; end-of-block is now set.
         machine.cpu_write(0xFF00, 0x00);
+        finish_reu(&mut machine);
         assert_ne!(machine.cpu_read(0xDF00) & 0x40, 0);
 
         // And the byte reached the REU: fetch it back.
         machine.cpu_write(0xC000, 0);
         program_reu(&mut machine, 0xC000, 0x000000, 1);
-        machine.cpu_write(0xDF01, 0x91);
+        run_reu(&mut machine, 0x91);
         assert_eq!(machine.cpu_read(0xC000), 0xAB);
     }
 
@@ -2056,7 +2193,7 @@ mod tests {
         machine.attach_reu(128);
         program_reu(&mut machine, 0xC000, 0x000005, 4);
         // Execute now + autoload (bit5) + type 0.
-        machine.cpu_write(0xDF01, 0xB0);
+        run_reu(&mut machine, 0xB0);
         // Autoload restores the programmed REU base (5), not the end value (9).
         assert_eq!(machine.cpu_read(0xDF04), 0x05);
     }
@@ -2069,12 +2206,12 @@ mod tests {
         // Fix the C64 address so every byte stashes from $C000.
         machine.cpu_write(0xDF0A, 0x80);
         program_reu(&mut machine, 0xC000, 0x000000, 4);
-        machine.cpu_write(0xDF01, 0x90);
+        run_reu(&mut machine, 0x90);
 
         // Fetch REU $0..$3 back into $C010.. and confirm all four are $5A.
         machine.cpu_write(0xDF0A, 0x00);
         program_reu(&mut machine, 0xC010, 0x000000, 4);
-        machine.cpu_write(0xDF01, 0x91);
+        run_reu(&mut machine, 0x91);
         for i in 0..4 {
             assert_eq!(machine.cpu_read(0xC010 + i), 0x5A);
         }
@@ -2086,12 +2223,12 @@ mod tests {
         machine.attach_reu(128);
         machine.cpu_write(0xC000, 0x01);
         program_reu(&mut machine, 0xC000, 0x000000, 1);
-        machine.cpu_write(0xDF01, 0x90); // stash 0x01 to REU
+        run_reu(&mut machine, 0x90); // stash 0x01 to REU
 
         // Change the C64 byte, then verify (type 3): mismatch sets the fault bit.
         machine.cpu_write(0xC000, 0x02);
         program_reu(&mut machine, 0xC000, 0x000000, 1);
-        machine.cpu_write(0xDF01, 0x93);
+        run_reu(&mut machine, 0x93);
         assert_ne!(machine.cpu_read(0xDF00) & 0x20, 0, "verify fault expected");
     }
 
@@ -2103,7 +2240,7 @@ mod tests {
         // Enable IRQ on end-of-block (mask bit7 + bit6).
         machine.cpu_write(0xDF09, 0xC0);
         program_reu(&mut machine, 0xC000, 0x000000, 1);
-        machine.cpu_write(0xDF01, 0x90);
+        run_reu(&mut machine, 0x90);
 
         // Status bit7 (IRQ pending) is set; reading the status clears it.
         assert_ne!(machine.cpu_read(0xDF00) & 0x80, 0);
@@ -2118,7 +2255,7 @@ mod tests {
             machine.cpu_write(0xC000 + i, 0xE0 + i as u8);
         }
         program_reu(&mut machine, 0xC000, 0x001000, 4);
-        machine.cpu_write(0xDF01, 0x90); // stash into REU
+        run_reu(&mut machine, 0x90); // stash into REU
 
         let snapshot = machine.snapshot_state();
         let mut restored = stub_machine(C64Model::PalBreadbin);
@@ -2132,10 +2269,258 @@ mod tests {
             restored.cpu_write(0xC000 + i, 0);
         }
         program_reu(&mut restored, 0xC000, 0x001000, 4);
-        restored.cpu_write(0xDF01, 0x91);
+        run_reu(&mut restored, 0x91);
         for i in 0..4u16 {
             assert_eq!(restored.cpu_read(0xC000 + i), 0xE0 + i as u8);
         }
+    }
+
+    /// A machine with a 1750 and the display off, so that BA stays high.
+    fn machine_with_reu() -> C64 {
+        let mut machine = stub_machine(C64Model::PalBreadbin);
+        machine.attach_reu(512);
+        machine.cpu_write(0xD011, 0x0B);
+        machine.advance_phi2_cycles(20_000);
+        machine
+    }
+
+    /// Run to the start of a line. The first cycle ticked after this is the
+    /// VIC-II's cycle 1.
+    fn run_to_line(machine: &mut C64, line: u16) {
+        while machine.vic().raster_line() != line || machine.vic().raster_cycle() != 1 {
+            machine.tick();
+        }
+    }
+
+    #[test]
+    fn a_reu_transfer_takes_a_cycle_a_byte_and_holds_the_cpu() {
+        for (command, cycles) in [(0x90, 100), (0x91, 100), (0x93, 100), (0x92, 200)] {
+            let mut machine = machine_with_reu();
+            program_reu(&mut machine, 0xC000, 0, 100);
+            run_reu(&mut machine, 0x90);
+            let accesses = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+            let seen = accesses.clone();
+            machine.observe_cpu_bus(move |_, _| {
+                seen.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            });
+            program_reu(&mut machine, 0xC000, 0, 100);
+            assert_eq!(run_reu(&mut machine, command), cycles, "{command:02X}");
+            let count = || accesses.load(std::sync::atomic::Ordering::Relaxed);
+            assert_eq!(count(), 0, "{command:02X}: the CPU is off the bus");
+            machine.tick();
+            assert_eq!(count(), 1, "{command:02X}: and back at once");
+        }
+    }
+
+    #[test]
+    fn a_reu_transfer_gives_way_to_a_badline() {
+        // From cycle 1, with BA low for the 43 cycles from 12 to 54. A fetch
+        // also writes in the first of them. A swap is due to write then, so it
+        // has to repeat the read from the cycle before.
+        for (command, cycles) in [
+            (0x90, 40 + 43),
+            (0x91, 40 + 42),
+            (0x93, 40 + 43),
+            (0x92, 80 + 44),
+        ] {
+            let mut machine = machine_with_reu();
+            // So that a verify finds nothing different.
+            program_reu(&mut machine, 0xC000, 0, 40);
+            run_reu(&mut machine, 0x90);
+            machine.cpu_write(0xD011, 0x1B);
+            run_to_line(&mut machine, 0);
+            run_to_line(&mut machine, 51);
+            program_reu(&mut machine, 0xC000, 0, 40);
+            assert_eq!(run_reu(&mut machine, command), cycles, "{command:02X}");
+        }
+    }
+
+    #[test]
+    fn a_reu_transfer_gives_way_to_sprites() {
+        let mut machine = machine_with_reu();
+        machine.cpu_write(0xD015, 0xFF);
+        for sprite in 0..8 {
+            machine.cpu_write(0xD001 + 2 * sprite, 100);
+        }
+        // Into the sprites' second line, past the first cycle that the REU
+        // can't see. Eight sprites hold BA low for 19 cycles of each line, of
+        // which 10 are at its start.
+        run_to_line(&mut machine, 102);
+        program_reu(&mut machine, 0xC000, 0, 440);
+        assert_eq!(run_reu(&mut machine, 0x90), 440 + 10 + 9 * 19);
+    }
+
+    /// A machine with a 1750 that is about to run `program` from $1000.
+    fn machine_running(program: &[u8]) -> C64 {
+        let mut machine = stub_machine_with_reset_vector(C64Model::PalBreadbin, 0x1000);
+        machine.attach_reu(512);
+        for (addr, &byte) in (0x1000..).zip(program) {
+            machine.poke(addr, byte);
+        }
+        machine
+    }
+
+    #[test]
+    fn the_second_write_that_starts_a_reu_transfer_is_lost() {
+        // INC $FF00 and a loop, with the KERNAL switched out.
+        let mut machine = machine_running(&[0xEE, 0x00, 0xFF, 0x4C, 0x03, 0x10]);
+        machine.advance_phi2_cycles(7);
+        machine.cpu_write(0x0001, 0x35);
+        machine.poke(0xFF00, 0x41);
+        program_reu(&mut machine, 0xC000, 0, 10);
+        machine.cpu_write(0xDF01, 0x80);
+        machine.advance_phi2_cycles(40);
+        assert_eq!(machine.cpu_read(0xDF00) & 0x40, 0x40, "it ran");
+        assert_eq!(machine.memory().ram_read(0xFF00), 0x41);
+    }
+
+    #[test]
+    fn the_reu_sees_ram_and_not_the_cpu_port() {
+        let mut machine = machine_with_reu();
+        machine.poke(0xC000, 0x12);
+        machine.poke(0xC001, 0x34);
+        program_reu(&mut machine, 0xC000, 0, 2);
+        run_reu(&mut machine, 0x90);
+        let port = machine.cpu_read(0x0001);
+        program_reu(&mut machine, 0x0000, 0, 2);
+        run_reu(&mut machine, 0x91);
+        assert_eq!(machine.cpu_read(0x0001), port);
+        assert_eq!(machine.memory().ram_read(0x0000), 0x12);
+        assert_eq!(machine.memory().ram_read(0x0001), 0x34);
+    }
+
+    #[test]
+    fn the_reu_reaches_io_and_its_registers_rest_meanwhile() {
+        let mut machine = machine_with_reu();
+        machine.poke(0xC000, 0xC7);
+        program_reu(&mut machine, 0xC000, 0, 1);
+        run_reu(&mut machine, 0x90);
+        program_reu(&mut machine, 0xD020, 0, 1);
+        run_reu(&mut machine, 0x91);
+        assert_eq!(machine.cpu_read(0xD020) & 0x0F, 0x07);
+        // A fetch over the registers doesn't change them.
+        program_reu(&mut machine, 0xDF0A, 0, 1);
+        run_reu(&mut machine, 0x91);
+        assert_eq!(machine.cpu_read(0xDF0A), 0x3F);
+        assert_eq!(machine.cpu_read(0xDF02), 0x0B);
+    }
+
+    #[test]
+    fn a_failed_verify_stops_past_the_difference() {
+        // Bytes verified, the first that differs, the cycles taken, and the
+        // status and length afterwards. A difference costs a cycle unless it
+        // is in the last byte, and the last byte is still compared if the one
+        // before it differs.
+        for (len, differs, cycles, status, left) in
+            [(8, 3, 5, 0x20, 4), (8, 6, 8, 0x60, 1), (8, 7, 8, 0x60, 1)]
+        {
+            let mut machine = machine_with_reu();
+            program_reu(&mut machine, 0xC000, 0, len);
+            run_reu(&mut machine, 0x90);
+            machine.poke(
+                0xC000 + differs,
+                !machine.memory().ram_read(0xC000 + differs),
+            );
+            machine.cpu_read(0xDF00);
+            program_reu(&mut machine, 0xC000, 0, len);
+            assert_eq!(run_reu(&mut machine, 0x93), cycles, "{differs}");
+            assert_eq!(machine.cpu_read(0xDF00) & 0xE0, status, "{differs}");
+            assert_eq!(machine.cpu_read(0xDF02), differs as u8 + 1);
+            assert_eq!(machine.cpu_read(0xDF07), left, "{differs}");
+        }
+    }
+
+    #[test]
+    fn a_reu_address_wraps_within_its_ram() {
+        for (kib, top, wrapped) in [
+            (128, 0x01_FFFF, 0xF8),
+            (512, 0x07_FFFF, 0xF8),
+            // The latch above the controller's 19 bits doesn't count.
+            (2048, 0x0F_FFFF, 0xF8),
+        ] {
+            let mut machine = machine_with_reu();
+            machine.attach_reu(kib);
+            program_reu(&mut machine, 0xC000, top, 1);
+            run_reu(&mut machine, 0x90);
+            assert_eq!(machine.cpu_read(0xDF04), 0, "{kib}");
+            assert_eq!(machine.cpu_read(0xDF05), 0, "{kib}");
+            assert_eq!(machine.cpu_read(0xDF06), wrapped, "{kib}");
+        }
+    }
+
+    #[test]
+    fn the_reu_registers_repeat_every_32_bytes() {
+        let mut machine = machine_with_reu();
+        machine.cpu_write(0xDF22, 0x34);
+        assert_eq!(machine.cpu_read(0xDF02), 0x34);
+        assert_eq!(machine.cpu_read(0xDFE2), 0x34);
+        // The unused ones hold nothing.
+        machine.cpu_write(0xDF0B, 0x00);
+        assert_eq!(machine.cpu_read(0xDF0B), 0xFF);
+        assert_eq!(machine.cpu_read(0xDFFF), 0xFF);
+    }
+
+    #[test]
+    fn enabling_a_reu_interrupt_that_is_due_raises_it() {
+        let mut machine = machine_with_reu();
+        program_reu(&mut machine, 0xC000, 0, 1);
+        run_reu(&mut machine, 0x90);
+        assert!(!machine.reu_irq());
+        machine.cpu_write(0xDF09, 0xC0);
+        assert!(machine.reu_irq());
+        machine.cpu_read(0xDF00);
+        assert!(!machine.reu_irq());
+    }
+
+    #[test]
+    fn a_save_in_the_middle_of_a_reu_transfer_resumes_it() {
+        for command in [0x90, 0x91, 0x92, 0x93] {
+            let mut machine = machine_with_reu();
+            for i in 0..=255 {
+                machine.poke(0xC000 + i, i as u8);
+            }
+            program_reu(&mut machine, 0xC000, 0, 0x100);
+            run_reu(&mut machine, 0x90);
+            machine.poke(0xC060, 0x00);
+            machine.cpu_write(0xD011, 0x1B);
+            run_to_line(&mut machine, 0);
+            run_to_line(&mut machine, 51);
+            // From a register that changes, across a badline.
+            machine.cpu_write(0xDF0A, if command == 0x93 { 0x00 } else { 0x80 });
+            let from = if command == 0x93 { 0xC000 } else { 0xD012 };
+            program_reu(&mut machine, from, 0x40, 0x60);
+            machine.cpu_write(0xDF01, command);
+            while machine.reu_dma_active() {
+                let mut restored = stub_machine(C64Model::PalBreadbin);
+                restored
+                    .restore_snapshot_state(machine.snapshot_state())
+                    .expect("restore");
+                restored.restore_snapshot_extras(machine.snapshot_extras());
+                let mut original = machine.clone();
+                let left = finish_reu(&mut original);
+                assert_eq!(finish_reu(&mut restored), left, "{command:02X}");
+                let state = |machine: &C64| {
+                    postcard::to_allocvec(&(machine.snapshot_state(), machine.snapshot_extras()))
+                        .expect("encode")
+                };
+                assert!(state(&original) == state(&restored), "{command:02X} {left}");
+                machine.advance_phi2_cycles(7);
+            }
+        }
+    }
+
+    #[test]
+    fn stepping_an_instruction_covers_the_transfer_it_waits_for() {
+        // LDA #$90, STA $DF01, NOP.
+        let mut machine = machine_running(&[0xA9, 0x90, 0x8D, 0x01, 0xDF, 0xEA, 0xEA]);
+        program_reu(&mut machine, 0x4000, 0, 0x8000);
+        while !machine.reu_dma_active() {
+            machine.step_instruction();
+        }
+        let cycles = machine.step_instruction();
+        assert!(cycles > 0x8000, "{cycles}");
+        assert!(!machine.reu_dma_active());
+        assert!(machine.cpu().instruction_complete());
     }
 
     #[test]

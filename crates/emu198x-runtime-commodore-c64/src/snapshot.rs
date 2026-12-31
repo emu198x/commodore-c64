@@ -118,11 +118,21 @@ const ADAPTER_VERSION: u32 = 26;
 
 /// Version 27 is version 25 followed by the adapter, if any, and the state the
 /// machine keeps beside its own snapshot: for a C64, the paddle conversion in
-/// progress (#2526). Every C64 save uses it.
+/// progress (#2526).
 ///
 /// An earlier C64 save loads with a conversion that assumes the port switch
 /// and the paddles had not moved since it began, at most 512 cycles before.
-const EXTRAS_VERSION: u32 = 27;
+const PADDLE_VERSION: u32 = 27;
+
+/// Version 28 adds the REU transfer in progress to that state (#2526). Every
+/// C64 save uses it.
+///
+/// Before it a transfer finished as soon as it started, so an earlier save
+/// loads with none in progress.
+const EXTRAS_VERSION: u32 = 28;
+
+/// How version 28 encodes having no transfer in progress.
+const NO_TRANSFER: [u8; 3] = [0; 3];
 
 /// Persistable C64 runtime envelope. Wraps the machine's chip snapshot with the
 /// surrounding runtime context (model identifier, time, the live IEC bus state,
@@ -229,7 +239,9 @@ pub(crate) fn decode<M: C64FamilyMachine>(
     debug_assert_eq!(snapshot.version, version);
     let (adapter, extras) = match version {
         EXTRAS_VERSION => postcard::take_from_bytes::<Option<Adapter>>(rest)
-            .map(|(adapter, extras)| (adapter, Some(extras))),
+            .map(|(adapter, extras)| (adapter, Some(extras.to_vec()))),
+        PADDLE_VERSION => postcard::take_from_bytes::<Option<Adapter>>(rest)
+            .map(|(adapter, extras)| (adapter, Some([extras, &NO_TRANSFER].concat()))),
         ADAPTER_VERSION => postcard::from_bytes(rest).map(|adapter| (Some(adapter), None)),
         _ => Ok((None, None)),
     }
@@ -247,7 +259,7 @@ pub(crate) fn decode<M: C64FamilyMachine>(
 
     let machine = runtime.machine_mut();
     match extras {
-        Some(extras) => machine.restore_snapshot_with_extras(snapshot.machine, extras),
+        Some(extras) => machine.restore_snapshot_with_extras(snapshot.machine, &extras),
         None => machine.restore_snapshot_state(snapshot.machine),
     }
     .map_err(|reason| MachineError::InvalidSnapshot { reason })?;
