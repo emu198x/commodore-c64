@@ -69,7 +69,6 @@ fn a_blank_c128_reports_its_own_profile_and_pacing() {
         C128Model::C128Pal.model_id()
     );
     assert_eq!(pal.native_frame_ticks(), 312 * 63);
-    assert!(pal.profile().media_slots.is_empty());
     let ntsc = C128Runtime::blank(C128Model::C128Ntsc);
     assert_eq!(ntsc.native_frame_ticks(), 263 * 65);
     assert_eq!(C128Runtime::variant_ids(), ["c128-pal", "c128-ntsc"]);
@@ -123,7 +122,8 @@ fn the_c128_answers_shared_and_its_own_queries_but_not_the_c64s() {
         assert!(paths.iter().any(|p| p == path), "{path} is advertised");
         assert!(query(&c128, path).is_some(), "{path} answers");
     }
-    for path in ["drive8.attached", "tape.loaded", "iec.cpu_port"] {
+    assert_eq!(query(&c128, "drive8.attached"), Some(json!(false)));
+    for path in ["tape.loaded", "memory.port_data", "supercpu.present"] {
         assert!(!paths.iter().any(|p| p == path), "{path} is not advertised");
         assert_eq!(query(&c128, path), None, "{path} is unknown");
     }
@@ -132,7 +132,7 @@ fn the_c128_answers_shared_and_its_own_queries_but_not_the_c64s() {
 }
 
 #[test]
-fn the_c128_has_no_media_slots() {
+fn the_c128_has_no_tape_slot() {
     let mut c128 = C128Runtime::blank(C128Model::C128Pal);
     let mut media = MediaSet::new();
     media.push(MediaImage::new("tape-1", MediaKind::Tape, &[0; 4]));

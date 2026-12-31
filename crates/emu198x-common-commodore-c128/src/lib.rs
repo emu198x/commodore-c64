@@ -7,15 +7,19 @@
 //! CIAs, a SID, the 8563 VDC (`vdc`) for 80 columns, and 2 KB of colour RAM
 //! in two banks the 8502's port selects.
 //!
+//! CIA 2 drives the serial bus as the C64's does, so whoever owns the bus and
+//! its drives ticks the machine with [`C128::tick_with_iec_bus`].
+//!
 //! The reference is VICE (`src/c128`, `src/vdc`). Not modelled yet: C64
 //! mode, 2 MHz mode (`$D030` bit 0 is held but the 8502 stays at 1 MHz),
-//! the datasette, IEC drives and cartridges.
+//! fast serial, the datasette and cartridges.
 
 mod mmu;
 mod vdc;
 
 use emu198x_common_commodore_c64::KeyboardMatrix;
 use emu198x_common_commodore_c64::{C64Timing, TIMING_NTSC_BREADBIN, TIMING_PAL_BREADBIN};
+use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
 use emu198x_mos_cia_6526::{Cia6526, CiaModel};
 use emu198x_mos_sid_6581::Sid6581;
@@ -536,6 +540,48 @@ impl C128 {
             return true;
         }
         false
+    }
+
+    /// One phi2 cycle with drives on the serial bus. Returns `true` when it
+    /// finished a frame.
+    pub fn tick_with_iec_bus(&mut self, bus: &mut IecBus) -> bool {
+        self.read_serial_lines(bus);
+        let before = self.serial_outputs();
+        let frame_complete = self.tick();
+        if self.serial_outputs() != before {
+            self.sync_iec_bus(bus);
+        }
+        frame_complete
+    }
+
+    /// Whether the next cycle may read or drive the serial bus, or finish a
+    /// frame, so that drives which have fallen behind must catch up first.
+    #[must_use]
+    pub fn needs_serial_bus(&self) -> bool {
+        // The Z80 can reach a new address within the cycle, and has the bus
+        // only while the machine starts up.
+        !self.mmu.cpu_8502()
+            || (0xDD00..=0xDDFF).contains(&self.cpu.addr)
+            || (self.vic.raster_line() + 1 == self.vic.model().lines_per_frame()
+                && self.vic.raster_cycle() + 1 == self.vic.model().cycles_per_line())
+    }
+
+    /// Put CIA 2's serial outputs on the bus and read its lines back. Safe to
+    /// repeat: it changes nothing once the two agree.
+    pub fn sync_iec_bus(&mut self, bus: &mut IecBus) {
+        bus.write_cpu_port_a(self.serial_outputs());
+        self.read_serial_lines(bus);
+    }
+
+    fn read_serial_lines(&mut self, bus: &IecBus) {
+        self.cia2.pa_in = (self.cia2.pa_in & 0x3F) | (bus.cpu_port() & 0xC0);
+    }
+
+    /// The serial lines CIA 2 pulls low, as [`IecBus::write_cpu_port_a`] takes
+    /// them. The outputs go through open-collector inverters, so only a pin
+    /// driven high pulls its line low.
+    fn serial_outputs(&self) -> u8 {
+        !(self.cia2.port_a_latch() & self.cia2.ddr_a())
     }
 
     fn z80_bus(&mut self) {

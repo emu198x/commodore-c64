@@ -14,8 +14,7 @@ use crate::runtime::C64FamilyRuntime;
 use crate::user_port_joysticks::Adapter;
 use crate::variants::C64FamilyMachine;
 
-/// Version 25 adds the VIC-II's Phi1 byte and refresh counter (#1713). A C128
-/// still saves at it.
+/// Version 25 adds the VIC-II's Phi1 byte and refresh counter (#1713).
 ///
 /// Version 20: the 1571's and 1581's WD1770 carries its byte pacing, the
 /// cycles between data bytes and the countdown to the next.
@@ -129,6 +128,9 @@ const PADDLE_VERSION: u32 = 27;
 ///
 /// Before it a transfer finished as soon as it started, so an earlier save
 /// loads with none in progress.
+///
+/// A C128 has no such state, and its saves use version 28 because it can now
+/// have disk drives. Its earlier saves use version 25 and hold none.
 const EXTRAS_VERSION: u32 = 28;
 
 /// How version 28 encodes having no transfer in progress.
@@ -141,9 +143,8 @@ const NO_TRANSFER: [u8; 3] = [0; 3];
 ///
 /// Generic over the machine's own snapshot type, so a C64's envelope encodes
 /// exactly as it did before the runtime hosted a second machine. A C128's
-/// carries empty drive ports and no expansions, which is what it has; its
-/// profile id keeps it from being restored into a C64, and the C64's from a
-/// C128.
+/// carries no expansions, which is what it has; its profile id keeps it from
+/// being restored into a C64, and the C64's from a C128.
 #[derive(Serialize, Deserialize)]
 struct SnapshotEnvelopeV13<S> {
     version: u32,
@@ -257,17 +258,22 @@ pub(crate) fn decode<M: C64FamilyMachine>(
         });
     }
 
+    let had_no_drives = M::had_no_drives(extras.as_deref());
     let machine = runtime.machine_mut();
     match extras {
         Some(extras) => machine.restore_snapshot_with_extras(snapshot.machine, &extras),
         None => machine.restore_snapshot_state(snapshot.machine),
     }
     .map_err(|reason| MachineError::InvalidSnapshot { reason })?;
-    runtime
-        .restore_drives(snapshot.drives)
-        .map_err(|reason| MachineError::InvalidSnapshot { reason })?;
-    runtime.set_iec_bus(snapshot.iec_bus);
-    runtime.set_drive_cycle_accum_all(snapshot.drive_cycle_accum);
+    if had_no_drives {
+        runtime.restart_drives();
+    } else {
+        runtime
+            .restore_drives(snapshot.drives)
+            .map_err(|reason| MachineError::InvalidSnapshot { reason })?;
+        runtime.set_iec_bus(snapshot.iec_bus);
+        runtime.set_drive_cycle_accum_all(snapshot.drive_cycle_accum);
+    }
     runtime.restore_expansions(
         snapshot.cartridge_image,
         snapshot.georam_kb,

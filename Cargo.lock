@@ -253,6 +253,7 @@ name = "emu198x-common-commodore-c128"
 version = "0.56.5"
 dependencies = [
  "emu198x-common-commodore-c64",
+ "emu198x-common-commodore-iec",
  "emu198x-mos-6502",
  "emu198x-mos-cia-6526",
  "emu198x-mos-sid-6581",

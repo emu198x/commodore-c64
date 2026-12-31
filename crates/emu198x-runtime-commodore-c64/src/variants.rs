@@ -187,6 +187,13 @@ pub trait C64FamilyMachine: Sized + 'static {
         Err("this machine saves no further state".to_owned())
     }
 
+    /// Whether a save with these [`Self::snapshot_extras`] was made before the
+    /// machine could have drives. Restoring one leaves the drives that are
+    /// plugged in where they are and restarts them.
+    fn had_no_drives(_extras: Option<&[u8]>) -> bool {
+        false
+    }
+
     /// Drain diagnostic audio stems produced beside the mix.
     fn drain_audio_stems(&mut self) {}
     /// Move the mixed audio into `out`, replacing its contents, and discard
