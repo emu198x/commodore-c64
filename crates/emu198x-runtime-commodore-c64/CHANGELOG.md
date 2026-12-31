@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.58.8](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.58.7...emu198x-runtime-commodore-c64-v0.58.8) - 2026-12-31
+
+### Fixed
+
+- make RAM expansion transfers take the time a real REU takes
+- time paddle and mouse readings as the SID does
+
+### Performance
+
+- stop the C128 hoarding sound, and reuse the C64's audio buffers
+
 ## [0.58.7](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.58.6...emu198x-runtime-commodore-c64-v0.58.7) - 2026-12-30
 
 ### Fixed
