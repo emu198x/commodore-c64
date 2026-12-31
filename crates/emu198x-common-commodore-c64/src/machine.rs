@@ -16,6 +16,7 @@ use crate::final_cartridge3::FinalCartridge3;
 use crate::freeze_cart::FreezeCart;
 use crate::keyboard::KeyboardMatrix;
 use crate::memory::{C64Memory, C64MemorySnapshot, CartBankPair, CartBanking, MemoryInitError};
+use crate::pots::{PotConversion, PotSource};
 
 mod supercpu;
 mod user_port;
@@ -87,9 +88,11 @@ pub struct C64 {
     joysticks: [JoystickState; 2],
     /// Paddle pot positions, `[port][axis]` (port 0/1, axis 0 = X, 1 = Y).
     /// Lines default open (`0xFF`) until a host axis arrives; the CIA #1 mux
-    /// then routes the selected port to the SID POTX/POTY. See
-    /// [`Self::refresh_paddle_pots`].
+    /// then connects the selected port to the SID's converters. See
+    /// [`Self::tick_pots`].
     paddles: [[u8; 2]; 2],
+    /// The paddle conversion in progress, saved in [`C64Extras`].
+    pots: PotConversion,
     /// A 1351 proportional mouse per control port (index 0 = port 1, 1 =
     /// port 2), `None` when nothing is plugged in. A plugged mouse overrides
     /// that port's paddle pots and adds its two button lines. Host momentary
@@ -187,6 +190,13 @@ impl JoystickState {
     }
 }
 
+/// State added after [`C64Snapshot`]'s layout was fixed, so that saves made
+/// before it still load.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct C64Extras {
+    pots: PotConversion,
+}
+
 /// A Commodore 1351 proportional mouse plugged into one control port.
 ///
 /// The 1351 reports movement as *deltas on the analogue POT lines*, not as
@@ -274,36 +284,6 @@ impl Mouse1351 {
         }
         value
     }
-}
-
-/// Selects the paddle pot value reaching the SID for a CIA #1 mux mask
-/// (`(PRA >> 6) & 3`): 1 = control port 1, 2 = control port 2, 3 = both pots in
-/// parallel, 0 = open line (`0xFF`). Adapted from VICE's `read_joyport_potx`.
-fn select_paddle_pot(mask: u8, port1: u8, port2: u8) -> u8 {
-    match mask {
-        1 => port1,
-        2 => port2,
-        3 => parallel_paddle(port1, port2),
-        _ => 0xFF,
-    }
-}
-
-/// Combines two paddle pots wired in parallel. Following VICE's resistor model
-/// (`calc_parallel_paddle_value`): a pot at `0` (tied to VCC) forces `0`; an
-/// open pot (`255`) yields the other; otherwise the parallel resistance, which
-/// reduces to `t1·t2 / (t1+t2)` once the common scale cancels.
-fn parallel_paddle(t1: u8, t2: u8) -> u8 {
-    if t1 == 0 || t2 == 0 {
-        return 0;
-    }
-    if t1 == 255 {
-        return t2;
-    }
-    if t2 == 255 {
-        return t1;
-    }
-    let r = (u16::from(t1) * u16::from(t2)) / (u16::from(t1) + u16::from(t2));
-    u8::try_from(r.min(255)).unwrap_or(255)
 }
 
 /// One fixed 8K cartridge bank.
@@ -502,8 +482,10 @@ impl C64 {
         };
         let mut vic = Vic::new(vic_model);
         vic.set_bank(0);
-        let sid =
+        let mut sid =
             Sid6581::new_with_model(timing.cpu_hz, AUDIO_SAMPLE_RATE, config.model.sid_model());
+        // Nothing is connected until the first conversion completes.
+        (sid.potx, sid.poty) = (0xFF, 0xFF);
 
         let mut machine = Self {
             uci: UciSlot(None),
@@ -520,6 +502,7 @@ impl C64 {
             restore_nmi: false,
             joysticks: [JoystickState::default(); 2],
             paddles: [[0xFF; 2]; 2],
+            pots: PotConversion::default(),
             mice: [None; 2],
             phi2_cycles: 0,
             frame_count: 0,
@@ -677,7 +660,6 @@ impl C64 {
             return false;
         };
         *slot = value;
-        self.refresh_paddle_pots();
         true
     }
 
@@ -689,7 +671,6 @@ impl C64 {
             return false;
         };
         *slot = Some(Mouse1351::default());
-        self.refresh_paddle_pots();
         true
     }
 
@@ -700,7 +681,6 @@ impl C64 {
             return false;
         };
         *slot = None;
-        self.refresh_paddle_pots();
         true
     }
 
@@ -722,7 +702,6 @@ impl C64 {
         mouse.pending.0 = mouse.pending.0.saturating_add(dx);
         mouse.pending.1 = mouse.pending.1.saturating_sub(dy);
         mouse.release();
-        self.refresh_paddle_pots();
         true
     }
 
@@ -734,7 +713,6 @@ impl C64 {
         for mouse in self.mice.iter_mut().flatten() {
             mouse.start_frame();
         }
-        self.refresh_paddle_pots();
     }
 
     /// Presses or releases a 1351 button (`"left"` or `"right"`) on control
@@ -1093,7 +1071,7 @@ impl C64 {
         self.refresh_keyboard_scan();
         self.cia1.tick();
         self.cia2.tick();
-        self.refresh_paddle_pots();
+        self.tick_pots();
         self.refresh_vic_bank();
         self.cpu.irq = self.vic.irq || self.cia1.irq || self.memory.reu_irq();
         self.cpu.nmi = self.cia2.irq || self.restore_nmi || self.memory.freeze_cart_nmi();
@@ -1135,7 +1113,7 @@ impl C64 {
         self.sync_iec_bus(bus);
         self.cia1.tick();
         self.cia2.tick();
-        self.refresh_paddle_pots();
+        self.tick_pots();
         self.refresh_vic_bank();
         self.cpu.irq = self.vic.irq || self.cia1.irq || self.memory.reu_irq();
         self.cpu.nmi = self.cia2.irq || self.restore_nmi || self.memory.freeze_cart_nmi();
@@ -1290,6 +1268,10 @@ impl C64 {
 
     /// Restores a machine state produced by [`Self::snapshot_state`].
     ///
+    /// State that only [`C64Extras`] holds is rebuilt: the paddle conversion
+    /// in progress resumes as if the port switch and the paddles had not moved
+    /// since it began.
+    ///
     /// # Errors
     ///
     /// Returns an error if the snapshot belongs to a different model or any
@@ -1321,12 +1303,25 @@ impl C64 {
         self.phi2_cycles = snapshot.phi2_cycles;
         self.frame_count = snapshot.frame_count;
         self.supercpu = snapshot.supercpu;
+        self.pots = PotConversion::as_if_steady(self.phi2_cycles, self.pot_sources());
         self.refresh_keyboard_scan();
         // The saved VIC bank is the output used by the next fetch, which can
         // differ from CIA2's selected bank during a C64C glue-logic transient.
         // Recomputing it here would skip that saved fetch phase.
         self.refresh_datasette_port_lines();
         Ok(())
+    }
+
+    /// Captures the state [`C64Snapshot`] doesn't hold.
+    #[must_use]
+    pub fn snapshot_extras(&self) -> C64Extras {
+        C64Extras { pots: self.pots }
+    }
+
+    /// Restores [`Self::snapshot_extras`], after [`Self::restore_snapshot_state`]
+    /// has restored the state saved with them.
+    pub fn restore_snapshot_extras(&mut self, extras: C64Extras) {
+        self.pots = extras.pots;
     }
 
     /// CPU-visible read through banked memory and the current board I/O state.
@@ -1409,15 +1404,7 @@ impl C64 {
     fn io_read(&mut self, addr: u16) -> u8 {
         match addr {
             0xD000..=0xD3FF => self.vic.read((addr & 0x3F) as u8),
-            0xD400..=0xD7FF => {
-                let reg = (addr & 0x1F) as u8;
-                // The paddle pots reflect the live CIA #1 mux selection at read
-                // time, so refresh them before returning POTX/POTY.
-                if reg == 0x19 || reg == 0x1A {
-                    self.refresh_paddle_pots();
-                }
-                self.sid.cpu_read(reg)
-            }
+            0xD400..=0xD7FF => self.sid.cpu_read((addr & 0x1F) as u8),
             // Colour RAM is 4-bit static RAM: the low nibble is the stored
             // colour, the high nibble is open bus — the byte the VIC-II
             // fetched in the Phi1 half of this cycle. Copy-protection /
@@ -1521,24 +1508,29 @@ impl C64 {
         self.cia1.pb_in = pb;
     }
 
-    /// Drives the SID pot inputs from the paddle multiplexer. The C64 wires both
-    /// control ports' paddle pots to the SID's single POTX/POTY pair through a
-    /// 4066 analogue switch selected by CIA #1 port A bits 6-7. See
-    /// [`select_paddle_pot`].
-    fn refresh_paddle_pots(&mut self) {
-        let mask = (self.cia1.port_a_drive_state() >> 6) & 0x03;
-        self.sid.potx = select_paddle_pot(mask, self.port_pot(0, 0), self.port_pot(1, 0));
-        self.sid.poty = select_paddle_pot(mask, self.port_pot(0, 1), self.port_pot(1, 1));
+    /// Run the SID's pot converters for one cycle. The C64 wires both control
+    /// ports' pots to the SID's single POTX/POTY pair through a 4066 analogue
+    /// switch, selected by CIA #1 port A bits 6 and 7: with both set the two
+    /// ports are in parallel, and with neither the lines are open.
+    fn tick_pots(&mut self) {
+        let (cycle, mut pots) = (self.phi2_cycles, self.pots);
+        if let Some([x, y]) = pots.tick(cycle, || self.pot_sources()) {
+            (self.sid.potx, self.sid.poty) = (x, y);
+        }
+        self.pots = pots;
     }
 
-    /// The POT reading a control port drives onto the SID line, before the
-    /// CIA #1 mux selects it. A plugged 1351 mouse overrides the paddle pot;
-    /// otherwise the paddle position stands (open line `0xFF` by default).
-    fn port_pot(&self, port_idx: usize, axis: usize) -> u8 {
-        match self.mice[port_idx] {
-            Some(mouse) => mouse.pot(axis),
-            None => self.paddles[port_idx][axis],
-        }
+    /// What the switch connects to the pot lines, by control port.
+    fn pot_sources(&self) -> [Option<[PotSource; 2]>; 2] {
+        let selected = self.cia1.port_a_drive_state() >> 6;
+        std::array::from_fn(|port| {
+            (selected >> port & 1 != 0).then(|| {
+                std::array::from_fn(|axis| match self.mice[port] {
+                    Some(mouse) => PotSource::Mouse(mouse.pot(axis)),
+                    None => PotSource::Resistor(self.paddles[port][axis]),
+                })
+            })
+        })
     }
 
     fn refresh_vic_bank(&mut self) {
@@ -2815,6 +2807,17 @@ mod tests {
         assert_eq!(machine.cpu_read(0xDC01) & 0x10, 0x00);
     }
 
+    /// Runs until POTX and POTY hold a conversion that began after now.
+    fn finish_conversion(machine: &mut C64) {
+        machine.advance_phi2_cycles(1024 - machine.phi2_cycles % 512);
+    }
+
+    /// POTX and POTY once everything set up so far has been converted.
+    fn converted_pots(machine: &mut C64) -> (u8, u8) {
+        finish_conversion(machine);
+        (machine.cpu_read(0xD419), machine.cpu_read(0xD41A))
+    }
+
     #[test]
     fn paddles_read_through_the_sid_pots_with_cia_port_select() {
         let mut machine = stub_machine(C64Model::PalBreadbin);
@@ -2827,18 +2830,15 @@ mod tests {
 
         // Select control port 1 (PA6 = 1 → mask 1): SID pots read port 1.
         machine.cpu_write(0xDC00, 0x40);
-        assert_eq!(machine.cpu_read(0xD419), 0xC8, "POTX = port 1 X");
-        assert_eq!(machine.cpu_read(0xD41A), 0x20, "POTY = port 1 Y");
+        assert_eq!(converted_pots(&mut machine), (0xC8, 0x20), "port 1");
 
         // Select control port 2 (PA7 = 1 → mask 2): SID pots read port 2.
         machine.cpu_write(0xDC00, 0x80);
-        assert_eq!(machine.cpu_read(0xD419), 0x90, "POTX = port 2 X");
-        assert_eq!(machine.cpu_read(0xD41A), 0x44, "POTY = port 2 Y");
+        assert_eq!(converted_pots(&mut machine), (0x90, 0x44), "port 2");
 
         // Neither selected (mask 0) → lines float open (0xFF).
         machine.cpu_write(0xDC00, 0x00);
-        machine.set_paddle(1, 0, 0xC8); // re-trigger a pot refresh
-        assert_eq!(machine.cpu_read(0xD419), 0xFF, "no port selected → open");
+        assert_eq!(converted_pots(&mut machine), (0xFF, 0xFF), "open");
 
         // An unknown port / axis is rejected.
         assert!(!machine.set_paddle(0, 0, 0x10));
@@ -2862,9 +2862,9 @@ mod tests {
     /// Where the manual's driver moves its pointer for one host move, read
     /// from control port 2.
     fn driver_moves(machine: &mut C64, dx: i32, dy: i32) -> (i32, i32) {
-        let before = (machine.cpu_read(0xD419), machine.cpu_read(0xD41A));
+        let before = converted_pots(machine);
         assert!(machine.move_mouse_1351(2, dx, dy));
-        let after = (machine.cpu_read(0xD419), machine.cpu_read(0xD41A));
+        let after = converted_pots(machine);
         (
             manual_driver_delta(before.0, after.0).unwrap_or(0),
             // The driver subtracts the Y movement from its pointer's Y.
@@ -2880,25 +2880,20 @@ mod tests {
 
         assert!(machine.attach_mouse_1351(2));
         // Centred at zero → 0x40 on both axes.
-        assert_eq!(machine.cpu_read(0xD419), 0x40, "centred POTX");
-        assert_eq!(machine.cpu_read(0xD41A), 0x40, "centred POTY");
+        assert_eq!(converted_pots(&mut machine), (0x40, 0x40), "centred");
 
         // Five counts right and three down: the count sits in bits 1-6 and
         // Y counts upwards.
         assert!(machine.move_mouse_1351(2, 5, 3));
-        assert_eq!(machine.cpu_read(0xD419), 0x40 + 10, "POTX");
-        assert_eq!(
-            machine.cpu_read(0xD41A),
-            0x40 + (((-3i16 << 1) & 0x7E) as u8)
-        );
+        let y = 0x40 + (((-3i16 << 1) & 0x7E) as u8);
+        assert_eq!(converted_pots(&mut machine), (0x40 + 10, y));
 
         // The count wraps at 64: 64 counts on, the pot reads the same.
-        let pot = machine.cpu_read(0xD419);
         for _ in 0..8 {
             assert!(machine.move_mouse_1351(2, 8, 0));
             machine.start_mouse_frame();
         }
-        assert_eq!(machine.cpu_read(0xD419), pot, "POTX wraps at 64 counts");
+        assert_eq!(converted_pots(&mut machine), (0x40 + 10, y), "X wraps");
     }
 
     #[test]
@@ -2922,13 +2917,79 @@ mod tests {
         let mut moved = driver_moves(&mut machine, 100, -40);
         assert_eq!(moved, (15, -15));
         for _ in 0..10 {
-            let before = (machine.cpu_read(0xD419), machine.cpu_read(0xD41A));
+            let before = converted_pots(&mut machine);
             machine.start_mouse_frame();
-            let after = (machine.cpu_read(0xD419), machine.cpu_read(0xD41A));
+            let after = converted_pots(&mut machine);
             moved.0 += manual_driver_delta(before.0, after.0).unwrap_or(0);
             moved.1 -= manual_driver_delta(before.1, after.1).unwrap_or(0);
         }
         assert_eq!(moved, (100, -40), "all of it arrives");
+    }
+
+    /// A machine with port 1 selected, its paddles at 0xC8 and 0x20 and a
+    /// conversion of them completed on the current cycle.
+    fn machine_with_converted_paddles() -> C64 {
+        let mut machine = stub_machine(C64Model::PalBreadbin);
+        machine.cpu_write(0xDC02, 0xFF);
+        machine.cpu_write(0xDC00, 0x40);
+        machine.set_paddle(1, 0, 0xC8);
+        machine.set_paddle(1, 1, 0x20);
+        assert_eq!(converted_pots(&mut machine), (0xC8, 0x20));
+        machine
+    }
+
+    #[test]
+    fn a_moved_paddle_is_not_seen_until_its_conversion_completes() {
+        let mut machine = machine_with_converted_paddles();
+        machine.set_paddle(1, 0, 0x55);
+        for cycle in 1..512 {
+            machine.tick();
+            assert_eq!(machine.cpu_read(0xD419), 0xC8, "cycle {cycle}");
+        }
+        machine.tick();
+        assert_eq!(machine.cpu_read(0xD419), 0x55);
+    }
+
+    #[test]
+    fn a_keyboard_scan_during_a_conversion_disturbs_the_reading() {
+        // *1351 Mouse User's Manual* (Commodore, 1986), "SID Register
+        // Cautions": the keyboard interrupt affects the values returned, and
+        // the lines must then stay connected for more than 1.6 ms.
+        let mut machine = machine_with_converted_paddles();
+        machine.advance_phi2_cycles(300);
+        machine.cpu_write(0xDC00, 0x00); // a scan opens the switch
+        machine.advance_phi2_cycles(40);
+        machine.cpu_write(0xDC00, 0x40);
+        machine.advance_phi2_cycles(172);
+        assert_eq!(machine.cpu_read(0xD419), 0xC8 + 40, "charged 40 late");
+        assert_eq!(machine.cpu_read(0xD41A), 0x20, "had already charged");
+        machine.advance_phi2_cycles(1_600);
+        assert_eq!(machine.cpu_read(0xD419), 0xC8, "settled again");
+    }
+
+    #[test]
+    fn a_save_in_the_middle_of_a_conversion_resumes_it() {
+        let mut machine = machine_with_converted_paddles();
+        machine.advance_phi2_cycles(300);
+        machine.cpu_write(0xDC00, 0x00);
+        machine.advance_phi2_cycles(40);
+        machine.cpu_write(0xDC00, 0x40);
+        machine.advance_phi2_cycles(10);
+
+        let mut restored = stub_machine(C64Model::PalBreadbin);
+        restored
+            .restore_snapshot_state(machine.snapshot_state())
+            .expect("restore");
+        let mut without_extras = restored.clone();
+        restored.restore_snapshot_extras(machine.snapshot_extras());
+        for (machine, x, why) in [
+            (&mut machine, 0xC8 + 40, "uninterrupted"),
+            (&mut restored, 0xC8 + 40, "restored"),
+            (&mut without_extras, 0xC8, "restored from an earlier save"),
+        ] {
+            machine.advance_phi2_cycles(162);
+            assert_eq!(machine.cpu_read(0xD419), x, "{why}");
+        }
     }
 
     #[test]
@@ -2941,14 +3002,14 @@ mod tests {
         assert!(machine.attach_mouse_1351(2)); // port 2 gets a mouse
 
         machine.cpu_write(0xDC00, 0x40); // select port 1 → paddle stands
-        assert_eq!(machine.cpu_read(0xD419), 0xC8, "port 1 paddle unaffected");
+        assert_eq!(converted_pots(&mut machine).0, 0xC8, "port 1 paddle");
 
         machine.cpu_write(0xDC00, 0x80); // select port 2 → mouse pot wins
-        assert_eq!(machine.cpu_read(0xD419), 0x40, "port 2 mouse centred");
+        assert_eq!(converted_pots(&mut machine).0, 0x40, "port 2 mouse centred");
 
         // Unplugging restores the port-2 paddle position.
         assert!(machine.detach_mouse_1351(2));
-        assert_eq!(machine.cpu_read(0xD419), 0x90, "port 2 paddle restored");
+        assert_eq!(converted_pots(&mut machine).0, 0x90, "port 2 paddle");
     }
 
     #[test]

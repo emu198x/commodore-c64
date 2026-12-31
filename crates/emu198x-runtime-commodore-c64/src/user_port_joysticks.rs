@@ -324,13 +324,36 @@ mod tests {
     }
 
     #[test]
+    fn a_version_26_save_still_loads_with_its_adapter() {
+        let mut runtime = runtime(UserPortJoysticks::Starbyte);
+        run(&mut runtime, &[button(4, "left", true)]);
+        let saved = runtime.snapshot().expect("save");
+        // The adapter went straight after the version-25 state, and nothing
+        // followed it.
+        let adapter = postcard::to_allocvec(&runtime.user_port_joysticks).expect("adapter");
+        let extras = C64FamilyMachine::snapshot_extras(runtime.machine()).expect("extras");
+        let state = saved.len() - extras.len() - adapter.len();
+        let mut old = [&saved[..state], &adapter[1..]].concat();
+        old[0] = 26;
+
+        let mut restored = C64Runtime::blank(Model::ALL[0]);
+        restored.restore(&old).expect("restore");
+        assert_eq!(
+            restored.user_port_joysticks(),
+            Some(UserPortJoysticks::Starbyte)
+        );
+        assert_eq!(restored.snapshot().expect("again"), saved);
+    }
+
+    #[test]
     fn an_adapter_is_saved_only_while_it_is_plugged_in() {
         let mut runtime = runtime(UserPortJoysticks::Starbyte);
         run(&mut runtime, &[button(4, "left", true)]);
         let with = runtime.snapshot().expect("with an adapter");
         runtime.set_user_port_joysticks(None);
         let without = runtime.snapshot().expect("without");
-        assert_eq!((with[0], without[0]), (26, 25));
+        assert_eq!((with[0], without[0]), (27, 27));
+        assert!(with.len() > without.len());
 
         let mut restored = C64Runtime::blank(Model::ALL[0]);
         restored.restore(&with).expect("restore");

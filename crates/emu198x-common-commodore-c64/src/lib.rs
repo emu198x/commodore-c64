@@ -12,13 +12,14 @@ mod freeze_cart;
 pub mod keyboard;
 pub mod machine;
 pub mod memory;
+mod pots;
 mod prg_loader;
 mod serde_skip_audit;
 
 pub use config::{C64Config, C64Model};
 pub use emu198x_mos_sid_6581::{AudioControls, SidChannel};
 pub use keyboard::KeyboardMatrix;
-pub use machine::{C64, C64Snapshot};
+pub use machine::{C64, C64Extras, C64Snapshot};
 pub use memory::{C64Memory, MemoryInitError};
 
 extern crate self as emu198x_common_commodore_c64;

@@ -642,6 +642,22 @@ impl C64 {
             Self::NtscC64c(m) => m.load_prg(data),
         }
     }
+    pub fn snapshot_extras(&self) -> C64Extras {
+        match self {
+            Self::PalBreadbin(m) => m.snapshot_extras(),
+            Self::NtscBreadbin(m) => m.snapshot_extras(),
+            Self::PalC64c(m) => m.snapshot_extras(),
+            Self::NtscC64c(m) => m.snapshot_extras(),
+        }
+    }
+    pub fn restore_snapshot_extras(&mut self, extras: C64Extras) {
+        match self {
+            Self::PalBreadbin(m) => m.restore_snapshot_extras(extras),
+            Self::NtscBreadbin(m) => m.restore_snapshot_extras(extras),
+            Self::PalC64c(m) => m.restore_snapshot_extras(extras),
+            Self::NtscC64c(m) => m.restore_snapshot_extras(extras),
+        }
+    }
     pub fn snapshot_state(&self) -> C64Snapshot {
         match self {
             Self::PalBreadbin(m) => m.snapshot_state(),

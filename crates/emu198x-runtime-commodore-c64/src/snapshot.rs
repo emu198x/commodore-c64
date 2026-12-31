@@ -14,7 +14,8 @@ use crate::runtime::C64FamilyRuntime;
 use crate::user_port_joysticks::Adapter;
 use crate::variants::C64FamilyMachine;
 
-/// Version 25 adds the VIC-II's Phi1 byte and refresh counter (#1713).
+/// Version 25 adds the VIC-II's Phi1 byte and refresh counter (#1713). A C128
+/// still saves at it.
 ///
 /// Version 20: the 1571's and 1581's WD1770 carries its byte pacing, the
 /// cycles between data bytes and the countdown to the next.
@@ -111,10 +112,17 @@ use crate::variants::C64FamilyMachine;
 /// whichever drive the user chose on each port.
 const SNAPSHOT_VERSION: u32 = 25;
 
-/// Version 26 is version 25 followed by the user-port joystick adapter. It is
-/// written only while one is plugged in, so every other save stays readable by
-/// releases that know version 25.
+/// Version 26 is version 25 followed by the user-port joystick adapter. C64
+/// saves made up to 31 December 2026 use it while one is plugged in.
 const ADAPTER_VERSION: u32 = 26;
+
+/// Version 27 is version 25 followed by the adapter, if any, and the state the
+/// machine keeps beside its own snapshot: for a C64, the paddle conversion in
+/// progress (#2526). Every C64 save uses it.
+///
+/// An earlier C64 save loads with a conversion that assumes the port switch
+/// and the paddles had not moved since it began, at most 512 cycles before.
+const EXTRAS_VERSION: u32 = 27;
 
 /// Persistable C64 runtime envelope. Wraps the machine's chip snapshot with the
 /// surrounding runtime context (model identifier, time, the live IEC bus state,
@@ -148,8 +156,11 @@ pub(crate) fn encode<M: C64FamilyMachine>(
     runtime: &C64FamilyRuntime<M>,
 ) -> Result<Vec<u8>, MachineError> {
     let adapter = runtime.user_port_joysticks.as_ref();
+    let extras = runtime.machine().snapshot_extras();
     let mut bytes = postcard::to_allocvec(&SnapshotEnvelopeV13 {
-        version: if adapter.is_some() {
+        version: if extras.is_some() {
+            EXTRAS_VERSION
+        } else if adapter.is_some() {
             ADAPTER_VERSION
         } else {
             SNAPSHOT_VERSION
@@ -169,7 +180,10 @@ pub(crate) fn encode<M: C64FamilyMachine>(
             .map(|(rom, superram)| (rom.to_vec(), superram)),
     })
     .map_err(encode_failed)?;
-    if let Some(adapter) = adapter {
+    if let Some(extras) = extras {
+        bytes = postcard::to_extend(&adapter, bytes).map_err(encode_failed)?;
+        bytes.extend(extras);
+    } else if let Some(adapter) = adapter {
         bytes = postcard::to_extend(adapter, bytes).map_err(encode_failed)?;
     }
     Ok(bytes)
@@ -202,10 +216,10 @@ pub(crate) fn decode<M: C64FamilyMachine>(
             reason: format!("decode failed: {reason}"),
         }
     })?;
-    if !matches!(version, SNAPSHOT_VERSION | ADAPTER_VERSION) {
+    if !(SNAPSHOT_VERSION..=EXTRAS_VERSION).contains(&version) {
         return Err(MachineError::InvalidSnapshot {
             reason: format!(
-                "unsupported snapshot version {version}; expected {SNAPSHOT_VERSION} or {ADAPTER_VERSION}"
+                "unsupported snapshot version {version}; expected {SNAPSHOT_VERSION} to {EXTRAS_VERSION}"
             ),
         });
     }
@@ -213,10 +227,13 @@ pub(crate) fn decode<M: C64FamilyMachine>(
     let (snapshot, rest) = postcard::take_from_bytes::<SnapshotEnvelopeV13<M::Snapshot>>(bytes)
         .map_err(decode_failed)?;
     debug_assert_eq!(snapshot.version, version);
-    let adapter = (version == ADAPTER_VERSION)
-        .then(|| postcard::from_bytes::<Adapter>(rest))
-        .transpose()
-        .map_err(decode_failed)?;
+    let (adapter, extras) = match version {
+        EXTRAS_VERSION => postcard::take_from_bytes::<Option<Adapter>>(rest)
+            .map(|(adapter, extras)| (adapter, Some(extras))),
+        ADAPTER_VERSION => postcard::from_bytes(rest).map(|adapter| (Some(adapter), None)),
+        _ => Ok((None, None)),
+    }
+    .map_err(decode_failed)?;
 
     if snapshot.profile_id != runtime.profile().profile_id.as_str() {
         return Err(MachineError::InvalidSnapshot {
@@ -228,10 +245,12 @@ pub(crate) fn decode<M: C64FamilyMachine>(
         });
     }
 
-    runtime
-        .machine_mut()
-        .restore_snapshot_state(snapshot.machine)
-        .map_err(|reason| MachineError::InvalidSnapshot { reason })?;
+    let machine = runtime.machine_mut();
+    match extras {
+        Some(extras) => machine.restore_snapshot_with_extras(snapshot.machine, extras),
+        None => machine.restore_snapshot_state(snapshot.machine),
+    }
+    .map_err(|reason| MachineError::InvalidSnapshot { reason })?;
     runtime
         .restore_drives(snapshot.drives)
         .map_err(|reason| MachineError::InvalidSnapshot { reason })?;

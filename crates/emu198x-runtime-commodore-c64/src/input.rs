@@ -472,6 +472,12 @@ mod tests {
         }
     }
 
+    /// POTX and POTY once every input so far has been converted.
+    fn converted_pots(m: &mut C64) -> (u8, u8) {
+        m.advance_phi2_cycles(1024 - m.phi2_cycles() % 512);
+        (m.cpu_read(0xD419), m.cpu_read(0xD41A))
+    }
+
     #[test]
     fn pointer_events_drive_an_attached_1351_mouse() {
         let mut m = make_machine();
@@ -481,7 +487,7 @@ mod tests {
 
         // Motion moves the mouse's count, which POTX carries in bits 1-6.
         apply_input_event(&mut m, &pointer_motion("mouse-1", 5, 0));
-        assert_eq!(m.cpu_read(0xD419), 0x40 + 10, "pointer motion drives POTX");
+        assert_eq!(converted_pots(&mut m).0, 0x40 + 10, "motion drives POTX");
 
         // Left button pulls FIRE (bit 4) low on the main gameport.
         apply_input_event(&mut m, &pointer_button("mouse-1", "left", true));
@@ -495,11 +501,11 @@ mod tests {
         m.cpu_write(0xDC00, 0x80);
         // No mouse attached — the pot stays open and nothing panics.
         apply_input_event(&mut m, &pointer_motion("mouse-1", 5, 0));
-        assert_eq!(m.cpu_read(0xD419), 0xFF, "no mouse → POT line open");
+        assert_eq!(converted_pots(&mut m).0, 0xFF, "no mouse → POT line open");
         // A foreign device id is ignored even with a mouse present.
         m.attach_mouse_1351(2);
         apply_input_event(&mut m, &pointer_motion("mouse-2", 9, 0));
-        assert_eq!(m.cpu_read(0xD419), 0x40, "unknown device leaves the mouse");
+        assert_eq!(converted_pots(&mut m).0, 0x40, "the mouse stays put");
     }
 
     #[test]
@@ -527,12 +533,11 @@ mod tests {
 
         // Select control port 2 (PA7 = 1 → mux mask 2).
         m.cpu_write(0xDC00, 0x80);
-        assert_eq!(m.cpu_read(0xD419), 255, "port 2 X → POTX max");
-        assert_eq!(m.cpu_read(0xD41A), 0, "port 2 Y → POTY min");
+        assert_eq!(converted_pots(&mut m), (255, 0), "port 2 X max, Y min");
 
         // The port-0 alias lands on the same main gameport (2).
         apply_input_event(&mut m, &axis_event(0, "x", i16::MIN));
-        assert_eq!(m.cpu_read(0xD419), 0, "port 0 aliases gameport 2 X");
+        assert_eq!(converted_pots(&mut m).0, 0, "port 0 aliases gameport 2 X");
     }
 
     #[test]
@@ -542,7 +547,7 @@ mod tests {
         m.cpu_write(0xDC00, 0x80);
         // A centred pot reads ~128 by default; an unknown axis leaves it.
         apply_input_event(&mut m, &axis_event(2, "throttle", i16::MAX));
-        assert_eq!(m.cpu_read(0xD419), 0xFF, "open line unchanged");
+        assert_eq!(converted_pots(&mut m).0, 0xFF, "open line unchanged");
     }
 
     #[test]
