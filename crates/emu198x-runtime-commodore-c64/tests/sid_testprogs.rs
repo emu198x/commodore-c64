@@ -12,12 +12,13 @@
 //! 46281, is `bitfade`, `busvalue`, `ringmod`, `osc3-wave0`, `testwave00`
 //! and `noiselfsrinit` (#777), plus `noisewriteback`, `wb_testsuite`,
 //! `wf12nsr`, `waveforms` and the `noise-reset_*.asm` includes (#769), and
-//! `oscinit`, `osc_topbit`, `writedelay` and `detect` (#1606). The staging
-//! directory's `SOURCE.txt` records the same.
+//! `oscinit`, `osc_topbit`, `writedelay` and `detect` (#1606), and, at
+//! revision 46553, `paddlescope` (#2526). The staging directory's `SOURCE.txt` records the same.
 
 mod common;
 
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 use common::{local_rom_dir, local_rom_firmware};
 use emu198x_common_commodore_c64::timing::TIMING_PAL_BREADBIN;
@@ -340,6 +341,46 @@ fn bitfade_delays_match_the_model_hold_times() {
         (2_519_864..=2_519_864 + 21 * 315_000).contains(&delay),
         "8580 noise drift {delay}"
     );
+}
+
+/// Every value a paddlescope program reads from $D419 over 200 frames, with a
+/// paddle at `position` in control port 1.
+fn paddlescope_readings(rel_prg: &str, position: u8) -> Vec<u8> {
+    let mut session = run_testprog(rel_prg, Model::C64PalBreadbin, 10);
+    let readings = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&readings);
+    let machine = session.machine_mut().machine_mut();
+    machine.set_paddle(1, 0, position);
+    machine.advance_phi2_cycles(20_000);
+    machine.observe_cpu_bus(move |_, cpu| {
+        if cpu.rw && cpu.addr == 0xD419 {
+            seen.lock().expect("readings").push(cpu.data_in);
+        }
+    });
+    session.run_frames(200).expect("plotting should run");
+    let readings = readings.lock().expect("readings");
+    readings.clone()
+}
+
+/// paddlescope's `readme.txt` reports that on a real C64 a reading is now and
+/// then too large while the keyboard interrupt runs, since the scan switches
+/// the control port. With interrupts off the paddle reads true.
+#[test]
+#[ignore = "FIXTURE: requires ~/.emu198x/roms/commodore-c64 + ~/.emu198x/test-suites/c64-sid"]
+fn paddlescope_sees_the_keyboard_scan_disturb_a_paddle() {
+    if !staged() {
+        return;
+    }
+    let quiet = paddlescope_readings("paddlescope/plotter-sei.prg", 150);
+    assert!(quiet.len() > 1_000, "only {} readings", quiet.len());
+    assert!(quiet.iter().all(|&value| value == 150), "{quiet:?}");
+
+    let scanned = paddlescope_readings("paddlescope/plotter.prg", 150);
+    let disturbed = scanned.iter().filter(|&&value| value != 150).count();
+    println!("{disturbed} of {} readings disturbed", scanned.len());
+    assert!(scanned.iter().all(|&value| value >= 150), "{scanned:?}");
+    assert!(disturbed > 0, "the scan left no mark");
+    assert!(disturbed * 10 < scanned.len(), "disturbed too often");
 }
 
 /// The SID model a testprog build targets: `_old`/`-old` builds carry 6581

@@ -168,6 +168,24 @@ pub trait C64FamilyMachine: Sized + 'static {
     ///
     /// State the machine cannot take.
     fn restore_snapshot_state(&mut self, snapshot: Self::Snapshot) -> Result<(), String>;
+    /// Encoded state that [`Self::Snapshot`] doesn't hold, for a machine that
+    /// has some.
+    fn snapshot_extras(&self) -> Option<Vec<u8>> {
+        None
+    }
+    /// Restore the machine from snapshot state and its
+    /// [`Self::snapshot_extras`].
+    ///
+    /// # Errors
+    ///
+    /// State the machine cannot take. Nothing has changed then.
+    fn restore_snapshot_with_extras(
+        &mut self,
+        _snapshot: Self::Snapshot,
+        _extras: &[u8],
+    ) -> Result<(), String> {
+        Err("this machine saves no further state".to_owned())
+    }
 
     /// Drain diagnostic audio stems produced beside the mix.
     fn drain_audio_stems(&mut self) {}
@@ -477,6 +495,24 @@ impl C64FamilyMachine for C64 {
 
     fn restore_snapshot_state(&mut self, snapshot: C64Snapshot) -> Result<(), String> {
         Self::restore_snapshot_state(self, snapshot)
+    }
+
+    fn snapshot_extras(&self) -> Option<Vec<u8>> {
+        Some(
+            postcard::to_allocvec(&Self::snapshot_extras(self))
+                .expect("plain fields always encode"),
+        )
+    }
+
+    fn restore_snapshot_with_extras(
+        &mut self,
+        snapshot: C64Snapshot,
+        extras: &[u8],
+    ) -> Result<(), String> {
+        let extras = postcard::from_bytes(extras).map_err(|reason| reason.to_string())?;
+        Self::restore_snapshot_state(self, snapshot)?;
+        Self::restore_snapshot_extras(self, extras);
+        Ok(())
     }
 
     fn drain_audio_stems(&mut self) {

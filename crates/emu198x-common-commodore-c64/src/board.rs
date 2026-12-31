@@ -341,6 +341,14 @@ impl<B: Board> C64Core<B> {
     pub fn load_prg(&mut self, data: &[u8]) -> Result<u16, String> {
         self.inner.load_prg(data)
     }
+    /// Forward the `C64::snapshot_extras` operation.
+    pub fn snapshot_extras(&self) -> C64Extras {
+        self.inner.snapshot_extras()
+    }
+    /// Forward the `C64::restore_snapshot_extras` operation.
+    pub fn restore_snapshot_extras(&mut self, extras: C64Extras) {
+        self.inner.restore_snapshot_extras(extras)
+    }
     /// Forward the original `C64::snapshot_state` operation.
     pub fn snapshot_state(&self) -> C64Snapshot {
         self.inner.snapshot_state()

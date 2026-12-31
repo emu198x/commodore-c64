@@ -99,7 +99,13 @@ where
             .collect(),
     )
 }
-fn continuation<M: C64FamilyMachine>(r: &mut C64FamilyRuntime<M>) -> Vec<u8>
+/// Whether `saved` holds everything the version-25 state `old` does, byte for
+/// byte. A later version may only change the version and add to the end.
+fn holds(saved: &[u8], old: &[u8]) -> bool {
+    saved[0] >= old[0] && saved.len() >= old.len() && saved[1..old.len()] == old[1..]
+}
+/// The next three encoded fields, and the state after them.
+fn continuation<M: C64FamilyMachine>(r: &mut C64FamilyRuntime<M>) -> (Vec<u8>, Vec<u8>)
 where
     C64FamilyRuntime<M>: MachineCore,
 {
@@ -122,7 +128,10 @@ where
         );
         fields.push((r.time().get() - before.get(), picture, sound));
     }
-    postcard::to_allocvec(&(fields, r.snapshot().expect("final state"))).expect("output")
+    (
+        postcard::to_allocvec(&fields).expect("fields"),
+        r.snapshot().expect("final state"),
+    )
 }
 fn check<M: C64FamilyMachine>(
     name: &str,
@@ -148,11 +157,13 @@ fn check<M: C64FamilyMachine>(
     )
     .expect("partial field");
     let saved = live.snapshot().expect("save");
-    let output = continuation(&mut live);
+    let (fields, end) = continuation(&mut live);
     let root =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-data/commodore/board-split-v25");
     if std::env::var_os("EMU198X_COMMODORE_CAPTURE").is_some() {
         std::fs::create_dir_all(&root).expect("root");
+        let output = postcard::to_allocvec(&end).expect("output");
+        let output = [fields.as_slice(), &output].concat();
         for (suffix, data) in [("state", &saved), ("output", &output)] {
             let p = root.join(format!("{name}.{suffix}"));
             if p.exists() {
@@ -171,15 +182,20 @@ fn check<M: C64FamilyMachine>(
     }
     let old = std::fs::read(root.join(format!("{name}.state"))).expect("original state");
     let expected = std::fs::read(root.join(format!("{name}.output"))).expect("original output");
-    assert!(saved == old, "{name}: original state");
-    assert!(output == expected, "{name}: direct continuation");
+    let old_end: Vec<u8> = expected
+        .strip_prefix(fields.as_slice())
+        .map(|end| postcard::from_bytes(end).expect("original final state"))
+        .unwrap_or_else(|| panic!("{name}: direct continuation"));
+    assert!(holds(&saved, &old), "{name}: original state");
+    assert!(holds(&end, &old_end), "{name}: direct final state");
+    // The files are saves that a released version made.
     restored.restore(&old).expect("restore");
     assert!(
-        restored.snapshot().expect("reencode") == old,
+        restored.snapshot().expect("reencode") == saved,
         "{name}: exact reencode"
     );
     assert!(
-        continuation(&mut restored) == expected,
+        continuation(&mut restored) == (fields, end),
         "{name}: restored continuation"
     );
     live.reset(ResetKind::Soft);
