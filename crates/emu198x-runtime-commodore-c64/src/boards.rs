@@ -1080,4 +1080,22 @@ impl C128 {
             Self::Ntsc(m) => m.tick(),
         }
     }
+    pub fn tick_with_iec_bus(&mut self, bus: &mut IecBus) -> bool {
+        match self {
+            Self::Pal(m) => m.tick_with_iec_bus(bus),
+            Self::Ntsc(m) => m.tick_with_iec_bus(bus),
+        }
+    }
+    pub fn needs_serial_bus(&self) -> bool {
+        match self {
+            Self::Pal(m) => m.needs_serial_bus(),
+            Self::Ntsc(m) => m.needs_serial_bus(),
+        }
+    }
+    pub fn sync_iec_bus(&mut self, bus: &mut IecBus) {
+        match self {
+            Self::Pal(m) => m.sync_iec_bus(bus),
+            Self::Ntsc(m) => m.sync_iec_bus(bus),
+        }
+    }
 }

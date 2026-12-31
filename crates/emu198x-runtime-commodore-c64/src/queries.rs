@@ -100,10 +100,8 @@ pub(crate) const SHARED_QUERY_PATHS: &[&str] = &[
     "screen.text.lines",
 ];
 
-/// Paths only the C64 answers: its drives and serial bus, user port,
-/// datasette and processor-port banking.
-pub(crate) const C64_ONLY_QUERY_PATHS: &[&str] = &[
-    "userport.esp_at.attached",
+/// The drives and serial bus, on any machine that has them.
+pub(crate) const DRIVE_QUERY_PATHS: &[&str] = &[
     "drive8.attached",
     "drive8.cpu.addr",
     "drive8.cpu.cycles",
@@ -156,6 +154,12 @@ pub(crate) const C64_ONLY_QUERY_PATHS: &[&str] = &[
     "drive8.mem.<hex16>",
     "iec.cpu_port",
     "iec.drive_port",
+];
+
+/// Paths only the C64 answers: its user port, datasette and processor-port
+/// banking.
+pub(crate) const C64_ONLY_QUERY_PATHS: &[&str] = &[
+    "userport.esp_at.attached",
     "memory.effective_port",
     "memory.io_visible",
     "memory.port_data",
@@ -370,11 +374,12 @@ impl<M: C64FamilyMachine> SessionQueryProvider<C64FamilyRuntime<M>> for C64Sessi
     }
 }
 
-/// The C64's own query paths: [`C64_ONLY_QUERY_PATHS`] and the leaves of
-/// whichever optional peripherals are attached.
+/// The C64's own query paths: [`C64_ONLY_QUERY_PATHS`], its drives' and the
+/// leaves of whichever optional peripherals are attached.
 pub(crate) fn c64_extra_query_paths(machine: &C64Runtime) -> Vec<String> {
     C64_ONLY_QUERY_PATHS
         .iter()
+        .chain(DRIVE_QUERY_PATHS)
         .copied()
         .map(str::to_owned)
         .chain(attached_peripheral_query_paths(machine))
@@ -388,6 +393,54 @@ pub(crate) fn c64_extra_query(
 ) -> Result<Option<serde_json::Value>, QueryError> {
     let value = match path {
         "userport.esp_at.attached" => json!(machine.esp_at_tcp_bridge().is_some()),
+        "memory.effective_port" => json!(machine.machine().memory().effective_port()),
+        "memory.io_visible" => json!(machine.machine().memory().is_io_visible()),
+        "memory.port_data" => json!(machine.machine().memory().port_data()),
+        "memory.port_ddr" => json!(machine.machine().memory().port_ddr()),
+        "supercpu.present" => json!(machine.machine().supercpu().is_some()),
+        "supercpu.fast" => json!(machine.machine().supercpu().map(SuperCpu::fast)),
+        "supercpu.pc" => json!(machine.machine().supercpu().map(|s| s.cpu().regs.pc)),
+        "supercpu.pbr" => json!(machine.machine().supercpu().map(|s| s.cpu().regs.pbr)),
+        "supercpu.emulation" => json!(machine.machine().supercpu().map(|s| s.cpu().e())),
+        "supercpu.optimisation" => {
+            json!(machine.machine().supercpu().map(SuperCpu::optimisation))
+        }
+        "supercpu.superram_bytes" => {
+            json!(machine.machine().supercpu().map(SuperCpu::superram_size))
+        }
+        "tape.loaded" => json!(machine.machine().tape_is_loaded()),
+        "tape.motor_on" => json!(machine.machine().tape_motor_on()),
+        "tape.pulse_count" => json!(machine.machine().tape_pulse_count()),
+        "tape.pulse_index" => json!(machine.machine().tape_pulse_index()),
+        "tape.playing" => json!(machine.machine().tape_is_playing()),
+        "tape.sense" => json!(machine.machine().tape_sense_active()),
+        // Peripheral-owned leaves. The modem answers its own names, so
+        // adding one there needs no change here; an unplugged modem
+        // reports the leaf as unavailable rather than unknown, which is
+        // the honest distinction for hardware that is simply absent.
+        _ if let Some(leaf) = path.strip_prefix(ESP_AT_QUERY_PREFIX) => {
+            let Some(bridge) = machine.esp_at_tcp_bridge() else {
+                return Err(QueryError::UnavailablePath {
+                    path: path.to_owned(),
+                    reason: "no ESP-AT modem is attached to the user port",
+                });
+            };
+            match bridge.query_leaf(leaf) {
+                Some(value) => value,
+                None => return Ok(None),
+            }
+        }
+        _ => return drive_query(machine, path),
+    };
+    Ok(Some(value))
+}
+
+/// Answer one of [`DRIVE_QUERY_PATHS`], or `Ok(None)` for any other.
+pub(crate) fn drive_query<M: C64FamilyMachine>(
+    machine: &C64FamilyRuntime<M>,
+    path: &str,
+) -> Result<Option<serde_json::Value>, QueryError> {
+    let value = match path {
         "drive8.attached" => json!(machine.drive8().is_some()),
         "drive8.cpu.addr" => json!(machine.drive8().map(|drive| drive.cpu().addr)),
         "drive8.cpu.cycles" => json!(machine.drive8().map(|drive| drive.cycles())),
@@ -493,27 +546,6 @@ pub(crate) fn c64_extra_query(
         }
         "iec.cpu_port" => json!(machine.iec_bus().cpu_port()),
         "iec.drive_port" => json!(machine.iec_bus().drive_port()),
-        "memory.effective_port" => json!(machine.machine().memory().effective_port()),
-        "memory.io_visible" => json!(machine.machine().memory().is_io_visible()),
-        "memory.port_data" => json!(machine.machine().memory().port_data()),
-        "memory.port_ddr" => json!(machine.machine().memory().port_ddr()),
-        "supercpu.present" => json!(machine.machine().supercpu().is_some()),
-        "supercpu.fast" => json!(machine.machine().supercpu().map(SuperCpu::fast)),
-        "supercpu.pc" => json!(machine.machine().supercpu().map(|s| s.cpu().regs.pc)),
-        "supercpu.pbr" => json!(machine.machine().supercpu().map(|s| s.cpu().regs.pbr)),
-        "supercpu.emulation" => json!(machine.machine().supercpu().map(|s| s.cpu().e())),
-        "supercpu.optimisation" => {
-            json!(machine.machine().supercpu().map(SuperCpu::optimisation))
-        }
-        "supercpu.superram_bytes" => {
-            json!(machine.machine().supercpu().map(SuperCpu::superram_size))
-        }
-        "tape.loaded" => json!(machine.machine().tape_is_loaded()),
-        "tape.motor_on" => json!(machine.machine().tape_motor_on()),
-        "tape.pulse_count" => json!(machine.machine().tape_pulse_count()),
-        "tape.pulse_index" => json!(machine.machine().tape_pulse_index()),
-        "tape.playing" => json!(machine.machine().tape_is_playing()),
-        "tape.sense" => json!(machine.machine().tape_sense_active()),
         _ if path.starts_with("drive8.mem.") => {
             let suffix = &path["drive8.mem.".len()..];
             let addr = parse_hex_u16(suffix).ok_or_else(|| QueryError::UnknownPath {
@@ -524,22 +556,6 @@ pub(crate) fn c64_extra_query(
                     .drive8()
                     .map(|drive| drive.peek_with_iec_bus(addr, machine.iec_bus()))
             )
-        }
-        // Peripheral-owned leaves. The modem answers its own names, so
-        // adding one there needs no change here; an unplugged modem
-        // reports the leaf as unavailable rather than unknown, which is
-        // the honest distinction for hardware that is simply absent.
-        _ if let Some(leaf) = path.strip_prefix(ESP_AT_QUERY_PREFIX) => {
-            let Some(bridge) = machine.esp_at_tcp_bridge() else {
-                return Err(QueryError::UnavailablePath {
-                    path: path.to_owned(),
-                    reason: "no ESP-AT modem is attached to the user port",
-                });
-            };
-            match bridge.query_leaf(leaf) {
-                Some(value) => value,
-                None => return Ok(None),
-            }
         }
         _ => return Ok(None),
     };
@@ -647,8 +663,8 @@ pub(crate) fn decode_screen_code(code: u8) -> char {
 #[cfg(test)]
 mod tests {
     use super::{
-        C64_ONLY_QUERY_PATHS, SHARED_QUERY_PATHS, c64_boot_status, decode_screen_code,
-        decode_screen_text_lines, parse_hex_u16,
+        C64_ONLY_QUERY_PATHS, DRIVE_QUERY_PATHS, SHARED_QUERY_PATHS, c64_boot_status,
+        decode_screen_code, decode_screen_text_lines, parse_hex_u16,
     };
     use crate::Model;
     use crate::runtime::C64Runtime;
@@ -780,6 +796,7 @@ mod tests {
         let mut sorted: Vec<&&str> = SHARED_QUERY_PATHS
             .iter()
             .chain(C64_ONLY_QUERY_PATHS)
+            .chain(DRIVE_QUERY_PATHS)
             .collect();
         sorted.sort();
         let mut deduped = sorted.clone();

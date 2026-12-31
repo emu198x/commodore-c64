@@ -7,8 +7,8 @@
 
 use emu198x_shell::{DumpPart, KnownFirmware};
 
-/// Newest revision first, for the computer and for each drive.
-pub(crate) const C64: &[KnownFirmware] = &[
+/// The C64's own ROMs, newest revision first, then the drives'.
+pub(crate) const C64: &[KnownFirmware] = &with_drives::<5, { 5 + DRIVES.len() }>([
     KnownFirmware::new(
         "commodore-c64-kernal-rom",
         &[DumpPart::whole(
@@ -49,6 +49,70 @@ pub(crate) const C64: &[KnownFirmware] = &[
             "adc7c31e18c7c7413d54802ef2f4193da14711aa",
         )],
     ),
+]);
+
+/// The C128's own ROMs, revision 4 then revision 2, then the drives'.
+pub(crate) const C128: &[KnownFirmware] = &with_drives::<7, { 7 + DRIVES.len() }>([
+    KnownFirmware::new(
+        "commodore-c128-kernal-rom",
+        &[DumpPart::whole(
+            "318020-05.u35",
+            0x4000,
+            "ceb6e1a1bf7e08eb9cbc651afa29e26adccf38ab",
+        )],
+    ),
+    KnownFirmware::new(
+        "commodore-c128-basic-lo-rom",
+        &[DumpPart::whole(
+            "318018-04.u33",
+            0x4000,
+            "d53a7884404f7d18ebd60dd3080c8f8d71067441",
+        )],
+    ),
+    KnownFirmware::new(
+        "commodore-c128-basic-hi-rom",
+        &[DumpPart::whole(
+            "318019-04.u34",
+            0x4000,
+            "c4fb4a714e48a7bf6c28659de0302183a0e0d6c0",
+        )],
+    ),
+    KnownFirmware::new(
+        "commodore-c128-kernal-rom",
+        &[DumpPart::whole(
+            "318020-03.u35",
+            0x4000,
+            "e80ffbafae068cc0e42698ec5c5c39af46ac612a",
+        )],
+    ),
+    KnownFirmware::new(
+        "commodore-c128-basic-lo-rom",
+        &[DumpPart::whole(
+            "318018-02.u33",
+            0x4000,
+            "60e1491e1d5782e3cf109f518eb73427609badc6",
+        )],
+    ),
+    KnownFirmware::new(
+        "commodore-c128-basic-hi-rom",
+        &[DumpPart::whole(
+            "318019-02.u34",
+            0x4000,
+            "4d223883e866645328f86a904b221464682edc4f",
+        )],
+    ),
+    KnownFirmware::new(
+        "commodore-c128-character-rom",
+        &[DumpPart::whole(
+            "390059-01.u18",
+            0x2000,
+            "29ed066d513f2d5c09ff26d9166ba23c2afb2b3f",
+        )],
+    ),
+]);
+
+/// The drives' DOS ROMs, newest revision first for each drive.
+const DRIVES: [KnownFirmware; 11] = [
     KnownFirmware::new(
         "commodore-1541-dos-rom",
         &[DumpPart::whole(
@@ -167,65 +231,18 @@ pub(crate) const C64: &[KnownFirmware] = &[
     ),
 ];
 
-/// Revision 4, then revision 2.
-pub(crate) const C128: &[KnownFirmware] = &[
-    KnownFirmware::new(
-        "commodore-c128-kernal-rom",
-        &[DumpPart::whole(
-            "318020-05.u35",
-            0x4000,
-            "ceb6e1a1bf7e08eb9cbc651afa29e26adccf38ab",
-        )],
-    ),
-    KnownFirmware::new(
-        "commodore-c128-basic-lo-rom",
-        &[DumpPart::whole(
-            "318018-04.u33",
-            0x4000,
-            "d53a7884404f7d18ebd60dd3080c8f8d71067441",
-        )],
-    ),
-    KnownFirmware::new(
-        "commodore-c128-basic-hi-rom",
-        &[DumpPart::whole(
-            "318019-04.u34",
-            0x4000,
-            "c4fb4a714e48a7bf6c28659de0302183a0e0d6c0",
-        )],
-    ),
-    KnownFirmware::new(
-        "commodore-c128-kernal-rom",
-        &[DumpPart::whole(
-            "318020-03.u35",
-            0x4000,
-            "e80ffbafae068cc0e42698ec5c5c39af46ac612a",
-        )],
-    ),
-    KnownFirmware::new(
-        "commodore-c128-basic-lo-rom",
-        &[DumpPart::whole(
-            "318018-02.u33",
-            0x4000,
-            "60e1491e1d5782e3cf109f518eb73427609badc6",
-        )],
-    ),
-    KnownFirmware::new(
-        "commodore-c128-basic-hi-rom",
-        &[DumpPart::whole(
-            "318019-02.u34",
-            0x4000,
-            "4d223883e866645328f86a904b221464682edc4f",
-        )],
-    ),
-    KnownFirmware::new(
-        "commodore-c128-character-rom",
-        &[DumpPart::whole(
-            "390059-01.u18",
-            0x2000,
-            "29ed066d513f2d5c09ff26d9166ba23c2afb2b3f",
-        )],
-    ),
-];
+/// `own` followed by [`DRIVES`].
+const fn with_drives<const OWN: usize, const ALL: usize>(
+    own: [KnownFirmware; OWN],
+) -> [KnownFirmware; ALL] {
+    let mut all = [DRIVES[0]; ALL];
+    let mut at = 0;
+    while at < ALL {
+        all[at] = if at < OWN { own[at] } else { DRIVES[at - OWN] };
+        at += 1;
+    }
+    all
+}
 
 #[cfg(test)]
 mod tests {

@@ -178,6 +178,7 @@ pub fn profile_for(model: Model) -> MachineProfile {
         ),
     };
 
+    let [drive_8, drive_9] = drive_slots();
     MachineProfile {
         machine_id: MachineId::from(model.model_id()),
         profile_id: ProfileId::from(model.profile_id()),
@@ -207,20 +208,8 @@ pub fn profile_for(model: Model) -> MachineProfile {
                 false,
                 WritebackPolicy::SidecarOnly,
             ),
-            MediaSlot::new(
-                "drive-8",
-                "Disk Drive 8",
-                MediaKind::Disk,
-                false,
-                WritebackPolicy::SidecarOnly,
-            ),
-            MediaSlot::new(
-                "drive-9",
-                "Disk Drive 9 (1581)",
-                MediaKind::Disk,
-                false,
-                WritebackPolicy::SidecarOnly,
-            ),
+            drive_8,
+            drive_9,
             MediaSlot::new(
                 "cartridge-1",
                 "Cartridge Port",
@@ -243,12 +232,29 @@ pub fn profile_for(model: Model) -> MachineProfile {
     }
 }
 
+/// The disk drives the profiles offer: a 1541 and a 1581 by default.
+fn drive_slots() -> [MediaSlot; 2] {
+    [
+        ("drive-8", "Disk Drive 8"),
+        ("drive-9", "Disk Drive 9 (1581)"),
+    ]
+    .map(|(id, name)| {
+        MediaSlot::new(
+            id,
+            name,
+            MediaKind::Disk,
+            false,
+            WritebackPolicy::SidecarOnly,
+        )
+    })
+}
+
 /// Commodore 128 models, in C128 mode.
 ///
 /// Both run the same international ROMs; the KERNAL tells PAL from NTSC by
 /// counting the VIC-IIe's lines. The machine does not yet model C64 mode,
-/// the 2 MHz clock, the datasette, serial drives or cartridges, so the
-/// profiles offer no media slots.
+/// the 2 MHz clock, fast serial, the datasette or cartridges, so disks are
+/// the only media.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum C128Model {
     /// PAL C128: 8566 VIC-IIe, 985,248 Hz.
@@ -318,7 +324,8 @@ impl C128Model {
     ///
     /// The family app looks in the C64's ROM directory, so each name is
     /// also tried in a `c128/` directory inside it; a C128 runtime on its
-    /// own looks in `commodore-c128` (see `rom_convention`).
+    /// own looks in `commodore-c128` (see `rom_convention`). The drives' DOS
+    /// ROMs are the C64's, so they are found beside either machine's.
     #[must_use]
     pub fn firmware_sources(self) -> Vec<FirmwareSource> {
         vec![
@@ -358,6 +365,33 @@ impl C128Model {
                     "../commodore-c128/chargen-390059-01.bin",
                 ],
             ),
+            FirmwareSource::optional(
+                "commodore-1541-dos-rom",
+                &[
+                    "1541.rom",
+                    "dos1541.rom",
+                    "c1541.rom",
+                    "../commodore-c64/1541.rom",
+                ],
+            ),
+            FirmwareSource::optional(
+                "commodore-1571-dos-rom",
+                &[
+                    "1571.rom",
+                    "dos1571.rom",
+                    "c1571.rom",
+                    "../commodore-c64/1571.rom",
+                ],
+            ),
+            FirmwareSource::optional(
+                "commodore-1581-dos-rom",
+                &[
+                    "1581.rom",
+                    "dos1581.rom",
+                    "c1581.rom",
+                    "../commodore-c64/1581.rom",
+                ],
+            ),
         ]
     }
 }
@@ -374,12 +408,12 @@ pub fn c128_profile_for(model: C128Model) -> MachineProfile {
     let (region, summary, clock_rate) = match model {
         C128Model::C128Pal => (
             Region::Pal,
-            "PAL Commodore 128 in C128 mode. The Z80 boots first and hands the bus to the 8502, which runs BASIC 7.0 to READY. on the 8566 VIC-IIe; with the 40/80 key down the KERNAL brings BASIC up on the 8563 VDC's 80-column screen instead. Real ROMs boot on both screens. Not yet modelled: C64 mode, the 2 MHz clock, the datasette, serial drives and cartridges.",
+            "PAL Commodore 128 in C128 mode. The Z80 boots first and hands the bus to the 8502, which runs BASIC 7.0 to READY. on the 8566 VIC-IIe; with the 40/80 key down the KERNAL brings BASIC up on the 8563 VDC's 80-column screen instead. Real ROMs boot on both screens and load from a 1541, 1571 or 1581 at standard serial speed. Not yet modelled: C64 mode, the 2 MHz clock, fast serial, the datasette and cartridges.",
             ClockRate::from_hz(TIMING_PAL_BREADBIN.cpu_hz),
         ),
         C128Model::C128Ntsc => (
             Region::Ntsc,
-            "NTSC Commodore 128 in C128 mode on the 8564 VIC-IIe: the same international ROMs boot BASIC 7.0 to READY. on 40 or 80 columns. Not yet modelled: C64 mode, the 2 MHz clock, the datasette, serial drives and cartridges.",
+            "NTSC Commodore 128 in C128 mode on the 8564 VIC-IIe: the same international ROMs boot BASIC 7.0 to READY. on 40 or 80 columns and load from the same disk drives as the PAL machine. Not yet modelled: C64 mode, the 2 MHz clock, fast serial, the datasette and cartridges.",
             ClockRate::from_hz(TIMING_NTSC_BREADBIN.cpu_hz),
         ),
     };
@@ -402,8 +436,11 @@ pub fn c128_profile_for(model: C128Model) -> MachineProfile {
                 "C128 Character Generator ROM",
                 false,
             ),
+            FirmwareRequirement::new("commodore-1541-dos-rom", "1541 DOS ROM", true),
+            FirmwareRequirement::new("commodore-1571-dos-rom", "1571 DOS ROM", true),
+            FirmwareRequirement::new("commodore-1581-dos-rom", "1581 DOS ROM", true),
         ],
-        media_slots: Vec::new(),
+        media_slots: drive_slots().to_vec(),
         capabilities: CapabilitySet::with_all([
             known_capability(emu198x_shell::capability::ids::AUDIO_OUTPUT),
             known_capability("keyboard-matrix"),
@@ -468,7 +505,7 @@ mod tests {
     }
 
     #[test]
-    fn every_c128_firmware_source_is_a_required_profile_requirement() {
+    fn a_c128_needs_its_own_roms_and_takes_the_drives() {
         for model in C128Model::ALL {
             let profile = c128_profile_for(model);
             assert_eq!(profile.machine_id.as_str(), model.model_id());
@@ -479,7 +516,8 @@ mod tests {
                     .iter()
                     .find(|req| req.id == source.id)
                     .unwrap_or_else(|| panic!("{} is not in the profile", source.id));
-                assert!(!requirement.optional && !source.optional, "{}", source.id);
+                assert_eq!(requirement.optional, source.optional, "{}", source.id);
+                assert_eq!(source.optional, source.id.ends_with("-dos-rom"));
             }
         }
         assert_eq!(c128_profile_for(C128Model::C128Ntsc).region, Region::Ntsc);

@@ -6,8 +6,8 @@
 //! `decisions/runtime-internal-shape.md`. Two variants read fine as
 //! explicit matches, as the Amiga's three do.
 //!
-//! The C64's own features (drives, tape, cartridges, expansions, the user
-//! port, its BASIC and tape loaders) are reached through
+//! The C64's own features (tape, cartridges, expansions, the user port, its
+//! BASIC, tape and disk loaders) are reached through
 //! [`AsC64Runtime::as_c64`], which is `None` while a C128 is running.
 
 use emu198x_shell::{
@@ -18,6 +18,7 @@ use emu198x_shell::{
 };
 
 use crate::c128::C128Runtime;
+use crate::drives::DriveKind;
 use crate::profiles::{C128Model, Model};
 use crate::queries::C64SessionQueryProvider;
 use crate::runtime::C64Runtime;
@@ -236,6 +237,51 @@ impl C64RuntimeKind {
     pub fn set_80_column_key(&mut self, down: bool) {
         if let Self::C128(rt) = self {
             rt.machine_mut().set_80_column_key(down);
+        }
+    }
+
+    /// Choose the drive on IEC `device` (8-11), or empty the port, as
+    /// [`C64Runtime::set_port_drive`] does.
+    ///
+    /// # Errors
+    ///
+    /// A device out of range, or a drive whose DOS ROM was not supplied.
+    pub fn set_port_drive(
+        &mut self,
+        device: u8,
+        kind: Option<DriveKind>,
+    ) -> Result<(), MachineError> {
+        match self {
+            Self::C64(rt) => rt.set_port_drive(device, kind),
+            Self::C128(rt) => rt.set_port_drive(device, kind),
+        }
+    }
+
+    /// The drive on IEC `device` (8-11), or `None` for an empty port.
+    #[must_use]
+    pub fn port_drive_kind(&self, device: u8) -> Option<DriveKind> {
+        match self {
+            Self::C64(rt) => rt.port_drive_kind(device),
+            Self::C128(rt) => rt.port_drive_kind(device),
+        }
+    }
+
+    /// Whether this drive's DOS ROM was supplied, so it can be chosen.
+    #[must_use]
+    pub fn drive_kind_available(&self, kind: DriveKind) -> bool {
+        match self {
+            Self::C64(rt) => rt.drive_kind_available(kind),
+            Self::C128(rt) => rt.drive_kind_available(kind),
+        }
+    }
+
+    /// The disk in the drive on IEC `device`, with what has been written to
+    /// it. `None` when there is no such device, drive or disk.
+    #[must_use]
+    pub fn flush_drive_image(&self, device: u8) -> Option<Vec<u8>> {
+        match self {
+            Self::C64(rt) => rt.flush_drive_image(device),
+            Self::C128(rt) => rt.flush_drive_image(device),
         }
     }
 }

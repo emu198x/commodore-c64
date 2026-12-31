@@ -172,3 +172,89 @@ fn a_step_runs_one_8502_instruction() {
     assert_eq!(c128.cia1().ddr_a(), c128.cia1().ddr_a());
     assert_eq!(c128.cia2().ddr_a(), c128.cia2().ddr_a());
 }
+
+/// A bus with a drive 8 that is holding DATA low, as one does to answer ATN.
+fn bus_with_a_drive_holding_data() -> IecBus {
+    let mut bus = IecBus::new();
+    bus.write_drive_port_b(8, 0xF7);
+    bus
+}
+
+#[test]
+fn the_8502_drives_the_serial_bus_and_reads_it_back() {
+    let mut roms = handover_roms();
+    // KERNAL: LDA #$3F; STA $DD02; LDA #$08; STA $DD00 (ATN low);
+    // LDA $DD00; STA $0400; spin.
+    let program = [
+        0xA9, 0x3F, 0x8D, 0x02, 0xDD, 0xA9, 0x08, 0x8D, 0x00, 0xDD, 0xAD, 0x00, 0xDD, 0x8D, 0x00,
+        0x04, 0x4C, 0x10, 0xE0,
+    ];
+    roms.0[0x2000..0x2000 + program.len()].copy_from_slice(&program);
+    for (mut bus, lines, what) in [
+        (IecBus::new(), 0xC0, "CLK and DATA high"),
+        (bus_with_a_drive_holding_data(), 0x40, "DATA held low"),
+    ] {
+        let mut c128 = machine(&roms);
+        assert!(bus.drive_atn_high());
+        for _ in 0..500 {
+            c128.tick_with_iec_bus(&mut bus);
+        }
+        assert!(!bus.drive_atn_high(), "PA3 pulls ATN low");
+        assert_eq!(c128.ram(0x0400) & 0xC0, lines, "{what}");
+    }
+}
+
+#[test]
+fn pins_that_are_still_inputs_leave_the_serial_bus_alone() {
+    // The KERNAL sets the data register before the direction register, and a
+    // drive would take a short pull on ATN for a command.
+    let mut c128 = machine(&handover_roms());
+    let mut bus = IecBus::new();
+    c128.io_write(0xDD02, 0x00);
+    c128.io_write(0xDD00, 0x38);
+    c128.sync_iec_bus(&mut bus);
+    assert!(bus.drive_atn_high());
+    assert_eq!(bus.cpu_port() & 0xC0, 0xC0);
+}
+
+#[test]
+fn syncing_puts_a_restored_machine_back_on_a_fresh_bus() {
+    let mut c128 = machine(&handover_roms());
+    c128.io_write(0xDD02, 0x3F);
+    c128.io_write(0xDD00, 0x08);
+    let mut bus = bus_with_a_drive_holding_data();
+    c128.sync_iec_bus(&mut bus);
+    assert!(!bus.drive_atn_high());
+    assert_eq!(c128.cia2.pa_in & 0xC0, 0x40);
+    let synced = bus.clone();
+    c128.sync_iec_bus(&mut bus);
+    assert_eq!(bus, synced, "syncing again changes nothing");
+}
+
+#[test]
+fn only_cycles_that_can_reach_the_serial_bus_need_the_drives() {
+    let mut c128 = machine(&handover_roms());
+    assert!(c128.needs_serial_bus(), "the Z80 may reach it at any time");
+    for _ in 0..400 {
+        c128.tick();
+    }
+    assert!(c128.running_8502());
+    c128.cpu.addr = 0xE005;
+    assert!(!c128.needs_serial_bus());
+    c128.cpu.addr = 0xDD00;
+    assert!(c128.needs_serial_bus());
+    c128.cpu.addr = 0xE005;
+    while !c128.tick() {
+        assert!(c128.cpu.addr < 0xDD00 || c128.cpu.addr > 0xDDFF);
+    }
+    let mut before = false;
+    loop {
+        let needed = c128.needs_serial_bus();
+        if c128.tick() {
+            assert!(needed, "the drives catch up before a frame is shown");
+            break;
+        }
+        before |= needed;
+    }
+    assert!(!before, "and not before that");
+}

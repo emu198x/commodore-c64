@@ -6,25 +6,27 @@
 //! 80-column picture the runtime can show in place of the VIC-IIe's
 //! ([`C64FamilyRuntime::set_alternate_screen`]).
 //!
-//! The machine models C128 mode only, so the hooks for the C64's tape deck,
-//! drives, cartridges and user port keep their defaults: no media slots, no
-//! transport, no loaders.
+//! Its disk drives are the C64's, on the same serial bus and in the same media
+//! slots. The machine models C128 mode only, so the hooks for the C64's tape
+//! deck, cartridges and user port keep their defaults: no transport, no
+//! loaders.
 
 use crate::boards::C128;
 use emu198x_common_commodore_c64::KeyboardMatrix;
 use emu198x_common_commodore_c64::timing::C64Timing;
 use emu198x_common_commodore_c128::C128Roms;
+use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
 use emu198x_mos_cia_6526::Cia6526;
 use emu198x_mos_vic_ii::Vic;
 use emu198x_shell::{
-    FirmwareSet, FirmwareSource, InputEvent, MachineError, MachineProfile, QueryError,
+    FirmwareSet, FirmwareSource, InputEvent, MachineError, MachineProfile, MediaImage, QueryError,
     RomConvention,
 };
 use serde_json::json;
 
 use crate::profiles::{C128Model, c128_profile_for};
-use crate::runtime::C64FamilyRuntime;
+use crate::runtime::{C64FamilyRuntime, drive_slot_device};
 use crate::variants::{C64FamilyMachine, C64FamilyModel};
 
 const KERNAL_ROM_SIZE: usize = 0x4000;
@@ -153,7 +155,9 @@ impl C64FamilyMachine for C128 {
             chargen: rom("commodore-c128-character-rom", CHARACTER_ROM_SIZE)?,
         };
         let machine = Self::build(model, &roms)?;
-        Ok(C128Runtime::assemble(model, machine, roms))
+        let mut runtime = C128Runtime::assemble(model, machine, roms);
+        runtime.fit_default_drives(firmware)?;
+        Ok(runtime)
     }
 
     fn tick(&mut self) -> bool {
@@ -243,6 +247,48 @@ impl C64FamilyMachine for C128 {
         self.restore_snapshot_state(snapshot)
     }
 
+    /// Nothing more to save, but the version that carries this is the first
+    /// whose C128 has drives.
+    fn snapshot_extras(&self) -> Option<Vec<u8>> {
+        Some(Vec::new())
+    }
+
+    fn restore_snapshot_with_extras(
+        &mut self,
+        snapshot: emu198x_common_commodore_c128::C128,
+        _extras: &[u8],
+    ) -> Result<(), String> {
+        self.restore_snapshot_state(snapshot)
+    }
+
+    fn had_no_drives(extras: Option<&[u8]>) -> bool {
+        extras.is_none()
+    }
+
+    fn tick_with_iec_bus(&mut self, bus: &mut IecBus) -> bool {
+        Self::tick_with_iec_bus(self, bus)
+    }
+
+    fn needs_serial_bus(&self) -> bool {
+        Self::needs_serial_bus(self)
+    }
+
+    fn sync_iec_bus(&mut self, bus: &mut IecBus) {
+        Self::sync_iec_bus(self, bus);
+    }
+
+    fn load_media_image(
+        runtime: &mut C128Runtime,
+        image: &MediaImage<'_>,
+    ) -> Result<(), MachineError> {
+        let slot = image.slot.as_ref();
+        runtime.load_drive_image(drive_in_slot(slot)?, image)
+    }
+
+    fn eject_media_slot(runtime: &mut C128Runtime, slot: &str) -> Result<(), MachineError> {
+        runtime.eject_drive(drive_in_slot(slot)?)
+    }
+
     fn alternate_framebuffer(&self) -> Option<(&[u32], u32, u32)> {
         Some((
             self.vdc_framebuffer(),
@@ -263,6 +309,7 @@ impl C64FamilyMachine for C128 {
     fn extra_query_paths(_runtime: &C128Runtime) -> Vec<String> {
         C128_QUERY_PATHS
             .iter()
+            .chain(crate::queries::DRIVE_QUERY_PATHS)
             .copied()
             .map(str::to_owned)
             .collect()
@@ -278,9 +325,16 @@ impl C64FamilyMachine for C128 {
             "c128.screen.80_column" => json!(runtime.alternate_screen()),
             "c128.z80.pc" => json!(c128.z80().regs.pc),
             "c128.vdc.text.lines" => json!(vdc_text_lines(c128)),
-            _ => return Ok(None),
+            _ => return crate::queries::drive_query(runtime, path),
         }))
     }
+}
+
+/// The serial device a media slot names. The C128 has no other slots.
+fn drive_in_slot(slot: &str) -> Result<u8, MachineError> {
+    drive_slot_device(slot).ok_or_else(|| MachineError::UnknownMediaSlot {
+        slot: slot.to_owned(),
+    })
 }
 
 /// The KERNAL's 80-column screen as text: 25 rows of 80 screen codes from

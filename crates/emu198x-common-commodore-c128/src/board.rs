@@ -167,6 +167,18 @@ impl<B: Board> C128Core<B> {
     pub fn tick(&mut self) -> bool {
         self.inner.tick()
     }
+    /// Forward the `C128::tick_with_iec_bus` operation.
+    pub fn tick_with_iec_bus(&mut self, bus: &mut IecBus) -> bool {
+        self.inner.tick_with_iec_bus(bus)
+    }
+    /// Forward the `C128::needs_serial_bus` operation.
+    pub fn needs_serial_bus(&self) -> bool {
+        self.inner.needs_serial_bus()
+    }
+    /// Forward the `C128::sync_iec_bus` operation.
+    pub fn sync_iec_bus(&mut self, bus: &mut IecBus) {
+        self.inner.sync_iec_bus(bus)
+    }
 }
 
 #[cfg(test)]

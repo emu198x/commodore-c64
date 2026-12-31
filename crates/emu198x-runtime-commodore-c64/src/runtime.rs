@@ -31,7 +31,7 @@ pub(crate) const CHARACTER_ROM_SIZE: usize = 0x1000;
 const DOS1541_ROM_SIZE: usize = 0x4000;
 const DOS1571_ROM_SIZE: usize = 0x8000;
 const DOS1581_ROM_SIZE: usize = 0x8000;
-/// The lowest IEC device number on the C64 serial bus. Device 8 is port 0.
+/// The lowest IEC device number on the serial bus. Device 8 is port 0.
 const FIRST_IEC_DEVICE: u8 = 8;
 /// Number of IEC ports the runtime models (devices 8–11).
 pub(crate) const IEC_PORT_COUNT: usize = 4;
@@ -50,8 +50,8 @@ const UCI_POLL_INTERVAL: u16 = 512;
 /// Firmware-backed runtime for one machine of the C64 family: the C64 itself
 /// ([`C64Runtime`]) or the C128 ([`crate::C128Runtime`]).
 ///
-/// The drive, expansion and user-port fields serve the C64; a machine without
-/// that hardware never fills them, and its profile offers no slot for them.
+/// The expansion and user-port fields serve the C64; a machine without that
+/// hardware never fills them, and its profile offers no slot for them.
 pub struct C64FamilyRuntime<M: C64FamilyMachine> {
     profile: MachineProfile,
     model: M::Model,
@@ -209,9 +209,6 @@ impl C64Runtime {
             &character_rom,
             CHARACTER_ROM_SIZE,
         )?;
-        if let Some(drive_rom) = drive8_dos_rom.as_deref() {
-            validate_rom_size("commodore-1541-dos-rom", drive_rom, DOS1541_ROM_SIZE)?;
-        }
 
         let roms = C64RomSet {
             kernal: kernal_rom,
@@ -221,23 +218,9 @@ impl C64Runtime {
         let machine = C64::build(model, &roms)?;
         let mut runtime = Self::assemble(model, machine, roms);
         // Default port layout: a 1541 on device 8 when its ROM is present.
-        let drive8 = match drive8_dos_rom.as_deref() {
-            Some(rom) => Some(
-                IecDrive::build(
-                    DriveKind::C1541,
-                    rom,
-                    DRIVE_1541_DEVICE_NUMBER,
-                    &mut runtime.iec_bus,
-                )
-                .map_err(|reason| MachineError::InvalidFirmware {
-                    id: "commodore-1541-dos-rom".to_owned(),
-                    reason,
-                })?,
-            ),
-            None => None,
-        };
-        runtime.dos_rom_1541 = drive8_dos_rom;
-        runtime.drives[0] = drive8;
+        if let Some(rom) = drive8_dos_rom {
+            runtime.supply_dos_rom(DriveKind::C1541, rom, Some(DRIVE_1541_DEVICE_NUMBER))?;
+        }
         Ok(runtime)
     }
 
@@ -265,31 +248,94 @@ impl C64Runtime {
             .ok_or_else(|| MachineError::MissingFirmware {
                 id: "commodore-c64-character-rom".to_owned(),
             })?;
-        let drive8_dos_rom = firmware.bytes("commodore-1541-dos-rom").map(<[u8]>::to_vec);
-        let dos_rom_1571 = firmware.bytes("commodore-1571-dos-rom").map(<[u8]>::to_vec);
-        let dos_rom_1581 = firmware.bytes("commodore-1581-dos-rom").map(<[u8]>::to_vec);
 
         let mut runtime = Self::new(
             model,
             kernal.to_vec(),
             basic.to_vec(),
             character.to_vec(),
-            drive8_dos_rom,
+            None,
         )?;
-        // Retain the 1571 ROM so the user can select it on any port later; the
-        // default layout does not place a 1571 anywhere.
-        if let Some(rom) = dos_rom_1571 {
-            validate_rom_size("commodore-1571-dos-rom", &rom, DOS1571_ROM_SIZE)?;
-            runtime.dos_rom_1571 = Some(rom);
-        }
-        // The 1581 defaults onto device 9 so it coexists with the 1541 on
-        // device 8; software addresses it as `,9`.
-        if let Some(rom) = dos_rom_1581 {
-            validate_rom_size("commodore-1581-dos-rom", &rom, DOS1581_ROM_SIZE)?;
-            runtime.dos_rom_1581 = Some(rom);
-            runtime.set_port_drive(DRIVE_1581_DEVICE_NUMBER, Some(DriveKind::C1581))?;
-        }
+        runtime.fit_default_drives(firmware)?;
         Ok(runtime)
+    }
+}
+
+impl<M: C64FamilyMachine> C64FamilyRuntime<M> {
+    /// Keep a drive's DOS ROM, so that model can go on any port, and fit one
+    /// on `device` when given.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the ROM is the wrong size.
+    pub(crate) fn supply_dos_rom(
+        &mut self,
+        kind: DriveKind,
+        rom: Vec<u8>,
+        device: Option<u8>,
+    ) -> Result<(), MachineError> {
+        let (slot, size) = match kind {
+            DriveKind::C1541 => (&mut self.dos_rom_1541, DOS1541_ROM_SIZE),
+            DriveKind::C1571 => (&mut self.dos_rom_1571, DOS1571_ROM_SIZE),
+            DriveKind::C1581 => (&mut self.dos_rom_1581, DOS1581_ROM_SIZE),
+        };
+        validate_rom_size(kind.dos_rom_id(), &rom, size)?;
+        *slot = Some(rom);
+        match device {
+            Some(device) => self.set_port_drive(device, Some(kind)),
+            None => Ok(()),
+        }
+    }
+
+    /// Fit the drives whose DOS ROMs are in `firmware`: a 1541 on device 8 and
+    /// a 1581 on device 9, where software addresses it as `,9`. A 1571's ROM
+    /// is kept for the drive selector but fits nothing by itself.
+    pub(crate) fn fit_default_drives(
+        &mut self,
+        firmware: &FirmwareSet<'_>,
+    ) -> Result<(), MachineError> {
+        for (kind, device) in [
+            (DriveKind::C1541, Some(DRIVE_1541_DEVICE_NUMBER)),
+            (DriveKind::C1571, None),
+            (DriveKind::C1581, Some(DRIVE_1581_DEVICE_NUMBER)),
+        ] {
+            if let Some(rom) = firmware.bytes(kind.dos_rom_id()) {
+                self.supply_dos_rom(kind, rom.to_vec(), device)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Put a disk image in the drive on `device`, for the media slot `image`
+    /// names.
+    pub(crate) fn load_drive_image(
+        &mut self,
+        device: u8,
+        image: &MediaImage<'_>,
+    ) -> Result<(), MachineError> {
+        if image.kind != MediaKind::Disk {
+            return Err(MachineError::UnsupportedMediaKind { kind: image.kind });
+        }
+        self.port_drive_mut(device)?
+            .load_disk(image.bytes, image.writable)
+            .map_err(|reason| MachineError::InvalidMedia {
+                slot: image.slot.as_ref().to_owned(),
+                reason,
+            })
+    }
+
+    /// Eject the disk in the drive on `device`.
+    pub(crate) fn eject_drive(&mut self, device: u8) -> Result<(), MachineError> {
+        self.port_drive_mut(device)?.eject_disk();
+        Ok(())
+    }
+
+    fn port_drive_mut(&mut self, device: u8) -> Result<&mut IecDrive, MachineError> {
+        port_index(device)
+            .and_then(|port| self.drives[port].as_mut())
+            .ok_or_else(|| MachineError::MissingFirmware {
+                id: format!("drive on IEC device {device}"),
+            })
     }
 
     /// Sets — or clears, with `None` — the drive model on IEC device `device`
@@ -614,13 +660,28 @@ impl<M: C64FamilyMachine> C64FamilyRuntime<M> {
         self.machine = machine;
         // The serial bus carries the reset to the drives. They stay plugged in,
         // and their disks stay where they are.
-        self.iec_bus = IecBus::new();
-        for drive in self.drives.iter_mut().flatten() {
-            drive.restart(&mut self.iec_bus);
-        }
-        self.drive_cycle_accum = [0; IEC_PORT_COUNT];
+        self.restart_drives();
         self.time = MachineTime::default();
         M::reattach_after_reset(self)
+    }
+}
+
+impl<M: C64FamilyMachine> C64FamilyRuntime<M> {
+    /// Restart every drive now, on a serial bus with nothing pulled low. The
+    /// disks stay in.
+    pub(crate) fn restart_drives(&mut self) {
+        self.iec_bus = IecBus::new();
+        if self.drives.iter().any(Option::is_some) {
+            self.machine.sync_iec_bus(&mut self.iec_bus);
+        }
+        for port in 0..IEC_PORT_COUNT {
+            let Some(drive) = &mut self.drives[port] else {
+                continue;
+            };
+            drive.restart(&mut self.iec_bus);
+            let hz = drive.cpu_hz();
+            self.drive_cycle_accum[port] = self.now_in_cycles_at(hz);
+        }
     }
 }
 
@@ -1402,24 +1463,8 @@ impl C64Runtime {
                 // KERNAL runs the cartridge cold-start on the next reset.
                 self.cartridge_image = Some(image.bytes.to_vec());
             }
-            slot if drive_slot_device(slot).is_some() => {
-                if image.kind != MediaKind::Disk {
-                    return Err(MachineError::UnsupportedMediaKind { kind: image.kind });
-                }
-                let device = drive_slot_device(slot).expect("guarded above");
-                let port = port_index(device).expect("drive slot device is 8-11");
-                let drive =
-                    self.drives[port]
-                        .as_mut()
-                        .ok_or_else(|| MachineError::MissingFirmware {
-                            id: format!("drive on IEC device {device}"),
-                        })?;
-                drive
-                    .load_disk(image.bytes, image.writable)
-                    .map_err(|reason| MachineError::InvalidMedia {
-                        slot: image.slot.as_ref().to_owned(),
-                        reason,
-                    })?;
+            slot if let Some(device) = drive_slot_device(slot) => {
+                self.load_drive_image(device, image)?;
             }
             _ => {
                 return Err(MachineError::UnknownMediaSlot {
@@ -1433,18 +1478,7 @@ impl C64Runtime {
     /// Eject one of the C64's media slots.
     pub(crate) fn c64_eject_media_slot(&mut self, slot: &str) -> Result<(), MachineError> {
         match slot {
-            slot if drive_slot_device(slot).is_some() => {
-                let device = drive_slot_device(slot).expect("guarded above");
-                let port = port_index(device).expect("drive slot device is 8-11");
-                let drive =
-                    self.drives[port]
-                        .as_mut()
-                        .ok_or_else(|| MachineError::MissingFirmware {
-                            id: format!("drive on IEC device {device}"),
-                        })?;
-                drive.eject_disk();
-                Ok(())
-            }
+            slot if let Some(device) = drive_slot_device(slot) => self.eject_drive(device),
             "cartridge-1" => {
                 self.cartridge_image = None;
                 self.machine.remove_cartridge();
@@ -1545,7 +1579,7 @@ const fn port_index(device: u8) -> Option<usize> {
 
 /// Parses a `"drive-N"` media slot into its IEC device number (8–11), or `None`
 /// for any other slot.
-fn drive_slot_device(slot: &str) -> Option<u8> {
+pub(crate) fn drive_slot_device(slot: &str) -> Option<u8> {
     let device: u8 = slot.strip_prefix("drive-")?.parse().ok()?;
     port_index(device).map(|_| device)
 }
