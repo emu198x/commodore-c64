@@ -288,8 +288,10 @@ Other claim boundaries remain:
   latch remains an evidence-bounded open-bus question.
 - Sprite Phi2 bytes 0 and 2 are not yet governed by a selected external oracle
   for their AEC-sensitive invalid-access sideband.
-- REU transfers complete as one machine operation rather than participating in
-  cycle-visible bus arbitration.
+- REU transfers take their real cycles and give way to the VIC-II since #54.
+  One line of `reutiming2/c` still differs from its reference picture. The
+  C64C's I/O glitch, a 1764's floating upper banks and a SuperCPU write to
+  `$FF00` starting a transfer are not modelled.
 - The catalogue has no NTSC or C64C entry.
 - The VIC-II differential is retained as a revision-keyed report with pinned
   selected assets. The staged testbench's exact upstream revision and the
