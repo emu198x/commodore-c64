@@ -535,9 +535,9 @@ dependencies = [
 
 [[package]]
 name = "emu198x-western-digital-wd1770"
-version = "0.1.5"
+version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "089f914fe3e792fcacd33746d814f88d86c6e37cadf835afa5eae93f967249c3"
+checksum = "ad9d9a3747facdd55f8f236ff5913b8a0825cd241f1f0362a289cae1435e4618"
 dependencies = [
  "serde",
 ]
@@ -639,9 +639,9 @@ checksum = "812062e2c8ead67c024690d44b15760a02379227514ee8b7d35eb3129a5c3e8d"
 
 [[package]]
 name = "format198x-commodore-c64-tap"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "374b1b2ffa0db7c2e5d770ed83326d894441a87c3cc45138eb82884f726b8a7c"
+checksum = "58ef631811ebde667922409fb81adf5d29aee89e8cb7a8ab4a55288c6f99f7ec"
 
 [[package]]
 name = "futures-core"
