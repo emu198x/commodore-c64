@@ -164,6 +164,23 @@ fn a_c128_snapshot_resumes_in_lockstep_and_refuses_a_c64() {
 }
 
 #[test]
+fn a_long_c128_run_does_not_keep_its_voice_samples() {
+    // A save carries whatever the SID has queued, so a backlog shows as a
+    // save that grows with every frame.
+    let mut c128 = C128Runtime::blank(C128Model::C128Pal);
+    run_frames(&mut c128, 2, 19_656);
+    let early = c128.snapshot().expect("snapshot").len();
+    run_frames(&mut c128, 50, 19_656);
+    let late = c128.snapshot().expect("snapshot").len();
+    // One voice's samples for one PAL frame take about 3,830 bytes. Counters
+    // that are stored in as few bytes as they need account for the slack.
+    assert!(
+        late < early + 1_000,
+        "the save grew from {early} to {late} bytes over 50 frames"
+    );
+}
+
+#[test]
 fn a_reset_rebuilds_the_c128_from_its_roms() {
     let mut c128 = C128Runtime::blank(C128Model::C128Pal);
     run_frames(&mut c128, 2, 312 * 63);

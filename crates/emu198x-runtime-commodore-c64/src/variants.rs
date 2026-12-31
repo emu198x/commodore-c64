@@ -171,6 +171,13 @@ pub trait C64FamilyMachine: Sized + 'static {
 
     /// Drain diagnostic audio stems produced beside the mix.
     fn drain_audio_stems(&mut self) {}
+    /// Move the mixed audio into `out`, replacing its contents, and discard
+    /// the diagnostic stems. A machine that can keep its allocations and
+    /// `out`'s should override this.
+    fn drain_audio_into(&mut self, out: &mut Vec<f32>) {
+        *out = self.take_audio_buffer();
+        self.drain_audio_stems();
+    }
     /// One phi2 cycle with drives on the serial bus.
     fn tick_with_iec_bus(&mut self, _bus: &mut IecBus) -> bool {
         self.tick()
@@ -474,6 +481,10 @@ impl C64FamilyMachine for C64 {
 
     fn drain_audio_stems(&mut self) {
         drop(self.take_audio_channel_buffers());
+    }
+
+    fn drain_audio_into(&mut self, out: &mut Vec<f32>) {
+        Self::drain_audio_into(self, out);
     }
 
     fn tick_with_iec_bus(&mut self, bus: &mut IecBus) -> bool {

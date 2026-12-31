@@ -390,6 +390,13 @@ impl C128 {
         self.sid.take_buffer()
     }
 
+    /// Move the SID's mixed samples into `out`, replacing its contents, and
+    /// discard the per-voice samples generated beside them. Both sides keep
+    /// their allocations.
+    pub fn drain_audio_into(&mut self, out: &mut Vec<f32>) {
+        self.sid.drain_buffer_into(out);
+    }
+
     /// Phi2 cycles since power-on.
     #[must_use]
     pub fn phi2_cycles(&self) -> u64 {

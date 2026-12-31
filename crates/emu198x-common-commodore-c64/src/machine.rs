@@ -858,11 +858,21 @@ impl C64 {
         self.sid.take_buffer()
     }
 
+    /// Moves the current mixed SID output into `out`, replacing its contents,
+    /// and discards the per-voice samples generated beside it.
+    ///
+    /// Both this machine and `out` keep their allocations, so a caller that
+    /// passes the same buffer at every frame boundary allocates nothing once
+    /// the buffers have grown to a frame's length.
+    pub fn drain_audio_into(&mut self, out: &mut Vec<f32>) {
+        self.sid.drain_buffer_into(out);
+    }
+
     /// Drains the current per-voice SID diagnostic buffers.
     ///
-    /// These samples are generated alongside the mixed output. The runtime
-    /// drains them at every frame boundary even when no diagnostic consumer is
-    /// attached, preventing an unbounded per-voice backlog during long runs.
+    /// These samples are generated alongside the mixed output. A caller that
+    /// wants them takes them before [`Self::drain_audio_into`], which discards
+    /// them so that a long run keeps no backlog.
     #[must_use]
     pub fn take_audio_channel_buffers(&mut self) -> [Vec<f32>; 3] {
         self.sid.take_channel_buffers()
@@ -1951,6 +1961,40 @@ mod tests {
         assert!(!machine.has_georam());
         // With no expansion, the I/O area reads back as open bus.
         assert_eq!(machine.cpu_read(0xDE00), machine.vic().phi1_data());
+    }
+
+    #[test]
+    fn draining_audio_matches_taking_it_and_keeps_the_callers_buffer() {
+        let mut taken = stub_machine(C64Model::PalBreadbin);
+        for (register, value) in [
+            (0x00, 0x34),
+            (0x01, 0x12),
+            (0x05, 0x00),
+            (0x06, 0xF0),
+            (0x04, 0x21),
+            (0x18, 0x0F),
+        ] {
+            taken.cpu_write(0xD400 + register, value);
+        }
+        let mut drained = taken.clone();
+        let mut out = Vec::with_capacity(4_096);
+        let address = out.as_ptr();
+        for window in [1_000, 19_656, 7] {
+            for _ in 0..window {
+                taken.tick();
+                drained.tick();
+            }
+            drained.drain_audio_into(&mut out);
+            assert_eq!(out, taken.take_audio_buffer());
+            assert!(
+                drained
+                    .take_audio_channel_buffers()
+                    .iter()
+                    .all(Vec::is_empty)
+            );
+            drop(taken.take_audio_channel_buffers());
+        }
+        assert_eq!(out.as_ptr(), address, "the caller's buffer was replaced");
     }
 
     /// Program the REU transfer registers: C64 address, REU address, length.
