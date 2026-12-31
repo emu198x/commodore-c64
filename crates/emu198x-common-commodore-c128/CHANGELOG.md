@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.56.6](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-c128-v0.56.5...emu198x-common-commodore-c128-v0.56.6) - 2026-12-31
+
+### Added
+
+- load from disk on the Commodore 128
+
 ## [0.56.5](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-c128-v0.56.4...emu198x-common-commodore-c128-v0.56.5) - 2026-12-31
 
 ### Performance
