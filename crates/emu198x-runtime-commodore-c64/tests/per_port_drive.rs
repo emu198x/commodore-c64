@@ -162,6 +162,42 @@ fn snapshot_preserves_a_custom_port_layout() {
     assert_eq!(restored.port_drive_kind(11), None);
 }
 
+// Runs in CI without local ROMs. The new drive used to run every cycle since
+// the computer was switched on before the next frame could be shown, which took
+// longer the longer you had been playing.
+#[test]
+fn a_drive_plugged_in_later_starts_from_then() {
+    let frame = u64::from(TIMING_PAL_BREADBIN.cycles_per_frame);
+    let new_session = || {
+        let runtime =
+            C64Runtime::from_firmware(Model::C64PalBreadbin, &blank_firmware_with_drive())
+                .expect("blank firmware with a 1541 should construct a runtime");
+        HeadlessSession::new_with_query_provider(runtime, frame, C64SessionQueryProvider)
+    };
+    let drive_cycles = |session: &HeadlessSession<C64Runtime, C64SessionQueryProvider>| {
+        session.machine().drive8().expect("a 1541").cycles()
+    };
+    let mut session = new_session();
+    session.run_frames(20).expect("frames");
+    session
+        .machine_mut()
+        .set_port_drive(8, Some(DriveKind::C1541))
+        .expect("a new 1541 on device 8");
+    session.run_frames(2).expect("frames");
+    // The 1541's 1 MHz clock is a little faster than a PAL C64's.
+    let ran = drive_cycles(&session);
+    assert!((2 * frame..3 * frame).contains(&ran), "ran {ran} cycles");
+
+    // A save remembers when it was plugged in.
+    let mut restored = new_session();
+    let bytes = session.machine().snapshot().expect("snapshot");
+    restored.machine_mut().restore(&bytes).expect("restore");
+    session.run_frames(3).expect("frames");
+    restored.run_frames(3).expect("frames");
+    assert_eq!(drive_cycles(&restored), drive_cycles(&session));
+    assert!(drive_cycles(&session) < 6 * frame);
+}
+
 // Runs in CI without local ROMs: a stub-ROM 1541 firmware yields the default
 // port map — a 1541 on device 8 and every other port empty.
 #[test]
