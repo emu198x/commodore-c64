@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.57.2](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-c128-v0.57.1...emu198x-common-commodore-c128-v0.57.2) - 2027-01-01
+
+### Added
+
+- *(c128)* fit a function ROM in the internal socket
+
 ## [0.57.1](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-c128-v0.57.0...emu198x-common-commodore-c128-v0.57.1) - 2027-01-01
 
 ### Added
