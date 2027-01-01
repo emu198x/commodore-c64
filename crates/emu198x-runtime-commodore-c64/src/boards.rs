@@ -4,7 +4,7 @@ use emu198x_common_commodore_c64::machine::SuperCpu;
 use emu198x_common_commodore_c64::*;
 use emu198x_common_commodore_c128::Z80;
 use emu198x_common_commodore_c128::{
-    C64Mode, C128Cartridge, C128Model, C128Roms, InternalRom, PortState, RomError,
+    C64Mode, C128Cartridge, C128Model, C128Roms, Datasette, InternalRom, PortState, RomError,
 };
 use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
@@ -933,6 +933,66 @@ impl C128 {
         match self {
             Self::Pal(m) => m.c128_cartridge(),
             Self::Ntsc(m) => m.c128_cartridge(),
+        }
+    }
+    pub fn set_caps_lock(&mut self, down: bool) {
+        match self {
+            Self::Pal(m) => m.set_caps_lock(down),
+            Self::Ntsc(m) => m.set_caps_lock(down),
+        }
+    }
+    pub fn caps_lock(&self) -> bool {
+        match self {
+            Self::Pal(m) => m.caps_lock(),
+            Self::Ntsc(m) => m.caps_lock(),
+        }
+    }
+    pub fn set_extra_key(&mut self, line: u8, column: u8, pressed: bool) {
+        match self {
+            Self::Pal(m) => m.set_extra_key(line, column, pressed),
+            Self::Ntsc(m) => m.set_extra_key(line, column, pressed),
+        }
+    }
+    pub fn datasette(&self) -> &Datasette {
+        match self {
+            Self::Pal(m) => m.datasette(),
+            Self::Ntsc(m) => m.datasette(),
+        }
+    }
+    pub fn connect_datasette(&mut self, datasette: Datasette) {
+        match self {
+            Self::Pal(m) => m.connect_datasette(datasette),
+            Self::Ntsc(m) => m.connect_datasette(datasette),
+        }
+    }
+    pub fn load_tap_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
+        match self {
+            Self::Pal(m) => m.load_tap_bytes(bytes),
+            Self::Ntsc(m) => m.load_tap_bytes(bytes),
+        }
+    }
+    pub fn insert_blank_writable_tape(&mut self) {
+        match self {
+            Self::Pal(m) => m.insert_blank_writable_tape(),
+            Self::Ntsc(m) => m.insert_blank_writable_tape(),
+        }
+    }
+    pub fn flush_tape_image(&self) -> Result<Option<Vec<u8>>, String> {
+        match self {
+            Self::Pal(m) => m.flush_tape_image(),
+            Self::Ntsc(m) => m.flush_tape_image(),
+        }
+    }
+    pub fn play_tape(&mut self) {
+        match self {
+            Self::Pal(m) => m.play_tape(),
+            Self::Ntsc(m) => m.play_tape(),
+        }
+    }
+    pub fn stop_tape(&mut self) {
+        match self {
+            Self::Pal(m) => m.stop_tape(),
+            Self::Ntsc(m) => m.stop_tape(),
         }
     }
     pub fn internal_rom(&self) -> Option<&InternalRom> {

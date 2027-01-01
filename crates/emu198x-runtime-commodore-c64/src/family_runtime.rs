@@ -24,11 +24,11 @@ use crate::queries::C64SessionQueryProvider;
 use crate::runtime::C64Runtime;
 use crate::variants::{C64FamilyMachine, C64FamilyModel};
 
-/// A runtime that may hold a C64, for the C64-only session helpers: the tape
-/// and disk autoloaders, the BASIC loader and host file import.
+/// A runtime that may hold a C64, for the C64-only session helpers: the
+/// disk autoloaders, the BASIC loader and host file import.
 ///
 /// [`C64Runtime`] always answers `Some`; [`C64RuntimeKind`] answers `Some`
-/// while it holds a C64, so the helpers report a C128 as having no tape, no
+/// while it holds a C64, so the helpers report a C128 as having no
 /// drive or no BASIC V2 layout rather than doing the wrong thing to it.
 pub trait AsC64Runtime: MachineCore + Sized {
     /// The C64 runtime, when this is one.
@@ -272,6 +272,28 @@ impl C64RuntimeKind {
         match self {
             Self::C64(rt) => rt.drive_kind_available(kind),
             Self::C128(rt) => rt.drive_kind_available(kind),
+        }
+    }
+
+    /// The tape `SAVE` has recorded, as a `.tap` image, or `None` without a
+    /// blank tape in the deck.
+    ///
+    /// # Errors
+    ///
+    /// The recording cannot be written as TAP.
+    pub fn flush_tape_image(&self) -> Result<Option<Vec<u8>>, String> {
+        match self {
+            Self::C64(rt) => rt.flush_tape_image(),
+            Self::C128(rt) => rt.flush_tape_image(),
+        }
+    }
+
+    /// Whether the tape is moving under PLAY and has pulses left.
+    #[must_use]
+    pub fn tape_is_playing(&self) -> bool {
+        match self {
+            Self::C64(rt) => rt.machine().tape_is_playing(),
+            Self::C128(rt) => rt.machine().datasette().is_playing(),
         }
     }
 

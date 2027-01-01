@@ -18,7 +18,7 @@ mod user_port_joysticks;
 mod variants;
 
 pub use autoload::{
-    C64AutoloadError, C64DiskAutoloadResult, C64TapeAutoloadResult,
+    C64AutoloadError, C64DiskAutoloadResult, C64TapeAutoloadResult, C128_TAPE_AUTOLOAD_BOOT_FRAMES,
     DEFAULT_DISK_1581_AUTOLOAD_SLOT, DEFAULT_DISK_AUTOLOAD_SLOT, DEFAULT_DISK_AUTOLOAD_WAIT_FRAMES,
     DEFAULT_TAPE_AUTOLOAD_BOOT_FRAMES, DEFAULT_TAPE_AUTOLOAD_SLOT,
     DEFAULT_TAPE_AUTOLOAD_WAIT_FRAMES, autoload_basic_disk, autoload_basic_disk_1581,

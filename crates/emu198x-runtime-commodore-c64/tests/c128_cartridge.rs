@@ -102,17 +102,20 @@ fn the_slot_takes_only_cartridges_and_keeps_them() {
     assert_eq!(sensed(&runtime), 0x30);
 }
 
-/// Version 32 is version 33 without the internal ROM at the end, version 31 has
+/// Version 33 is version 34 without the tape deck and CAPS LOCK at the end,
+/// version 32 has no internal ROM before them, version 31 has
 /// no C128 cartridge before it either, and version 30 no cartridge port.
 #[test]
 fn a_save_from_before_each_slot_has_it_empty() {
     let empty = C128Runtime::blank(C128Model::C128Pal);
     let mut saved = empty.snapshot().expect("save");
-    assert_eq!(saved[0], 33);
+    assert_eq!(saved[0], 34);
+    let tape = postcard::to_allocvec(&(empty.machine().datasette(), empty.machine().caps_lock()))
+        .expect("tape");
     let internal = postcard::to_allocvec(&empty.machine().internal_rom()).expect("none");
     let c128 = postcard::to_allocvec(&empty.machine().c128_cartridge()).expect("none");
     let port = postcard::to_allocvec(&empty.machine().cartridge_state()).expect("port");
-    for (version, part) in [(32, internal), (31, c128), (30, port)] {
+    for (version, part) in [(33, tape), (32, internal), (31, c128), (30, port)] {
         assert!(saved.ends_with(&part));
         saved.truncate(saved.len() - part.len());
         saved[0] = version;

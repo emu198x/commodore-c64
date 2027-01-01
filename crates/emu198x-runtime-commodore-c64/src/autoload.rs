@@ -6,9 +6,9 @@
 
 use emu198x_shell::session::BootWaitResult;
 use emu198x_shell::{
-    ControlCommand, HeadlessSession, InputEvent, LoaderError, MachineTime, MediaTransportAction,
-    MediaTransportCommand, NullTraceSink, SessionDriver, SessionError, SessionQueryProvider,
-    TapeAutoloaded, TraceSink,
+    ControlCommand, HeadlessSession, InputEvent, LoaderError, MachineCore, MachineTime,
+    MediaTransportAction, MediaTransportCommand, NullTraceSink, QueryError, QueryResult,
+    SessionDriver, SessionError, SessionQueryProvider, TapeAutoloaded, TraceSink,
 };
 use thiserror::Error;
 
@@ -21,6 +21,10 @@ pub const DEFAULT_TAPE_AUTOLOAD_SLOT: &str = "tape-1";
 pub const DEFAULT_DISK_AUTOLOAD_SLOT: &str = "drive-8";
 /// Default frame budget used to wait for the `READY.` prompt.
 pub const DEFAULT_TAPE_AUTOLOAD_BOOT_FRAMES: u32 = 200;
+
+/// The same wait for a C128, which takes about 575 frames to reach `READY.` as
+/// a PAL machine and 675 as an NTSC one.
+pub const C128_TAPE_AUTOLOAD_BOOT_FRAMES: u32 = 900;
 /// Default frame budget used to wait for KERNAL to reach `PRESS PLAY ON TAPE`.
 pub const DEFAULT_TAPE_AUTOLOAD_WAIT_FRAMES: u32 = 200;
 /// Default frame budget used to wait for KERNAL to print `SEARCHING FOR`.
@@ -28,6 +32,8 @@ pub const DEFAULT_DISK_AUTOLOAD_WAIT_FRAMES: u32 = 200;
 
 const KEY_EDGE_FRAMES: u32 = 3;
 const COMMAND_SETTLE_FRAMES: u32 = 6;
+/// How long BASIC 7.0 gets to run `KEY`, which takes about ten frames.
+const KEY_COMMAND_FRAMES: u32 = 30;
 const PRESS_PLAY_PROMPT: &str = "PRESS PLAY ON TAPE";
 const SEARCHING_FOR_PROMPT: &str = "SEARCHING FOR";
 const DISK_AUTOLOAD_COMMAND: &str = "LOAD\"*\",8,1";
@@ -106,7 +112,8 @@ pub enum C64AutoloadError {
     },
 }
 
-/// Waits for the C64 KERNAL to boot, presses `SHIFT+RUN/STOP`, waits for the
+/// Waits for the KERNAL to boot, presses `SHIFT+RUN/STOP`, or has a C128 in C128
+/// mode type `LOAD` and `RUN`, waits for the
 /// `PRESS PLAY ON TAPE` prompt, and starts the active datasette.
 ///
 /// This is a host-side convenience helper above the machine/runtime boundary.
@@ -118,7 +125,7 @@ pub enum C64AutoloadError {
 /// Returns an error if the requested slot is unsupported, no tape is loaded,
 /// the boot wait times out, or the prompt never reaches the expected KERNAL
 /// text.
-pub fn autoload_basic_tape<R: AsC64Runtime>(
+pub fn autoload_basic_tape<R: MachineCore>(
     session: &mut HeadlessSession<R, impl SessionQueryProvider<R>>,
     slot: &str,
     max_boot_frames: u32,
@@ -134,25 +141,22 @@ pub fn autoload_basic_tape<R: AsC64Runtime>(
     )
 }
 
-/// The `autoload_tape` script step and MCP tool, for any session that may
-/// hold a C64. A `max_boot_frames` of zero takes the default.
+/// The `autoload_tape` script step and MCP tool, for any session of the
+/// family. A `max_boot_frames` of zero takes the default.
 ///
 /// # Errors
 ///
-/// [`LoaderError::Unsupported`] when the machine is not a C64, otherwise the
-/// autoloader's own failure.
-pub(crate) fn autoload_tape_step<R: AsC64Runtime>(
+/// The autoloader's own failure.
+pub(crate) fn autoload_tape_step<R: MachineCore>(
     session: &mut HeadlessSession<R, impl SessionQueryProvider<R>>,
     slot: &str,
     max_boot_frames: u32,
 ) -> Result<TapeAutoloaded, LoaderError> {
-    if session.machine().as_c64().is_none() {
-        return Err(LoaderError::Unsupported {
-            step: "autoload_tape",
-        });
-    }
     let frames = if max_boot_frames == 0 {
-        DEFAULT_TAPE_AUTOLOAD_BOOT_FRAMES
+        match session.query("c128.c64_mode.active") {
+            Ok(_) => C128_TAPE_AUTOLOAD_BOOT_FRAMES,
+            Err(_) => DEFAULT_TAPE_AUTOLOAD_BOOT_FRAMES,
+        }
     } else {
         max_boot_frames
     };
@@ -167,7 +171,7 @@ pub(crate) fn autoload_tape_step<R: AsC64Runtime>(
 /// Same as [`autoload_basic_tape`], but also streams any machine-local trace
 /// events emitted during the boot, keypress, prompt-wait, and tape-start path
 /// into one caller-provided sink.
-pub fn autoload_basic_tape_with_trace_sink<R: AsC64Runtime>(
+pub fn autoload_basic_tape_with_trace_sink<R: MachineCore>(
     session: &mut HeadlessSession<R, impl SessionQueryProvider<R>>,
     slot: &str,
     max_boot_frames: u32,
@@ -181,18 +185,20 @@ pub fn autoload_basic_tape_with_trace_sink<R: AsC64Runtime>(
         });
     }
 
-    if !session
-        .machine()
-        .as_c64()
-        .is_some_and(|c64| c64.machine().tape_is_loaded())
-    {
+    if !answers_true(session.query("tape.loaded")) {
         return Err(C64AutoloadError::MissingTape {
             slot: slot.to_owned(),
         });
     }
 
     let boot = session.wait_for_boot_with_trace_sink(max_boot_frames, trace_sink)?;
-    tap_key_chord(session, &["lshift", "runstop"], trace_sink)?;
+    let c64_mode = session.query("c128.c64_mode.active");
+    for chord in load_from_tape_chords(c64_mode) {
+        tap_key_chord(session, &chord, trace_sink)?;
+        if chord == ["return"] {
+            session.run_frames_with_trace_sink(KEY_COMMAND_FRAMES, trace_sink)?;
+        }
+    }
     session.run_frames_with_trace_sink(COMMAND_SETTLE_FRAMES, trace_sink)?;
     let _ = session.wait_for_query_text_contains_with_trace_sink(
         "screen.text.lines",
@@ -238,20 +244,20 @@ pub fn autoload_basic_tape_on<D: SessionDriver>(
     }
 
     let boot = session.wait_for_boot(max_boot_frames)?;
-    let chord = ["lshift", "runstop"];
-    for key in chord {
-        session.queue_input(InputEvent::Key {
-            name: key.into(),
-            pressed: true,
-        });
-        session.run_frames(KEY_EDGE_FRAMES)?;
-    }
-    for key in chord.iter().rev() {
-        session.queue_input(InputEvent::Key {
-            name: (*key).into(),
-            pressed: false,
-        });
-        session.run_frames(KEY_EDGE_FRAMES)?;
+    let c64_mode = session.query("c128.c64_mode.active");
+    for chord in load_from_tape_chords(c64_mode) {
+        let presses = chord.iter().map(|key| (*key, true));
+        let releases = chord.iter().rev().map(|key| (*key, false));
+        for (key, pressed) in presses.chain(releases) {
+            session.queue_input(InputEvent::Key {
+                name: key.into(),
+                pressed,
+            });
+            session.run_frames(KEY_EDGE_FRAMES)?;
+        }
+        if chord == ["return"] {
+            session.run_frames(KEY_COMMAND_FRAMES)?;
+        }
     }
     session.run_frames(COMMAND_SETTLE_FRAMES)?;
     wait_for_screen_text(session, PRESS_PLAY_PROMPT, max_prompt_frames)?;
@@ -265,6 +271,31 @@ pub fn autoload_basic_tape_on<D: SessionDriver>(
         boot,
         reached: session.time(),
     })
+}
+
+/// Whether a query's answer is `true`. A path the machine does not have is not.
+fn answers_true(answer: Result<QueryResult, QueryError>) -> bool {
+    answer.is_ok_and(|answer| answer.value == true)
+}
+
+/// The keys that load a program from tape and run it, given the answer to
+/// `c128.c64_mode.active`.
+///
+/// `SHIFT+RUN/STOP` does it on a C64 and in a C128's C64 mode. In C128 mode that
+/// starts a disk instead, so F1 is given the two commands: the KERNAL goes on
+/// typing a function key's text after the first has finished.
+/// `KEY` must finish before F1 goes down, or F1 types the new text at its old
+/// length.
+fn load_from_tape_chords(c64_mode: Result<QueryResult, QueryError>) -> Vec<Vec<&'static str>> {
+    if c64_mode.is_ok_and(|answer| answer.value == false) {
+        "KEY1,\"LOAD\"+CHR$(13)+\"RUN\"+CHR$(13)\n"
+            .chars()
+            .filter_map(crate::input::keys_for_char)
+            .chain([vec!["f1"]])
+            .collect()
+    } else {
+        vec![vec!["lshift", "runstop"]]
+    }
 }
 
 /// Runs frames until `screen.text.lines` shows `needle`, as
@@ -476,7 +507,7 @@ pub fn autoload_basic_disk_and_run<R: AsC64Runtime>(
     Ok(result)
 }
 
-fn tap_key_chord<R: AsC64Runtime>(
+fn tap_key_chord<R: MachineCore>(
     session: &mut HeadlessSession<R, impl SessionQueryProvider<R>>,
     keys: &[&'static str],
     trace_sink: &mut dyn TraceSink,
