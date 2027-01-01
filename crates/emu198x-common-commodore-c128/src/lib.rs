@@ -911,14 +911,26 @@ impl C128 {
         Ok(start)
     }
 
-    /// The 40-column screen as text: 25 lines of the screen RAM at `$0400`
-    /// in bank 0, with screen codes turned into ASCII where they have one.
+    /// The screen code `offset` characters into the 40-column screen the VIC is
+    /// showing, or into BASIC's at `$0400` while it shows a bitmap.
+    #[must_use]
+    pub fn screen_code(&self, offset: u16) -> u8 {
+        if self.vic.peek(0x11) & 0x20 != 0 {
+            return self.memory.ram[0x0400 + usize::from(offset)];
+        }
+        let matrix = u16::from(self.vic.peek(0x18) >> 4) << 10;
+        let addr = (u16::from(self.vic.bank()) << 14) | matrix | offset;
+        self.memory.ram[((self.memory.vic_ram_bank as usize) << 16) | usize::from(addr)]
+    }
+
+    /// The 40-column screen as text: 25 lines, with screen codes turned into
+    /// ASCII where they have one.
     #[must_use]
     pub fn screen_text(&self) -> Vec<String> {
         (0..25)
             .map(|row| {
                 (0..40)
-                    .map(|col| screen_code_char(self.memory.ram[0x0400 + row * 40 + col]))
+                    .map(|col| screen_code_char(self.screen_code(row * 40 + col)))
                     .collect::<String>()
                     .trim_end()
                     .to_owned()

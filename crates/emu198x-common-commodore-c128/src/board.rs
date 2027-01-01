@@ -291,6 +291,12 @@ impl<B: Board> C128Core<B> {
     pub fn load_prg(&mut self, data: &[u8]) -> Result<u16, String> {
         self.inner.load_prg(data)
     }
+    /// Forward the original `C128::screen_code` operation.
+    #[must_use]
+    pub fn screen_code(&self, offset: u16) -> u8 {
+        self.inner.screen_code(offset)
+    }
+
     /// Forward the original `C128::screen_text` operation.
     pub fn screen_text(&self) -> Vec<String> {
         self.inner.screen_text()
