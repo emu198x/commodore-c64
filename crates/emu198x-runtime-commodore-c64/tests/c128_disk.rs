@@ -58,7 +58,7 @@ fn the_dos_roms_fit_a_1541_and_a_1581_in_the_c64s_slots() {
         .iter()
         .map(|slot| slot.id.to_string())
         .collect();
-    assert_eq!(slots, ["drive-8", "drive-9"]);
+    assert_eq!(slots, ["drive-8", "drive-9", "cartridge-1"]);
     assert_eq!(runtime.port_drive_kind(8), Some(DriveKind::C1541));
     assert_eq!(runtime.port_drive_kind(9), Some(DriveKind::C1581));
     assert!(runtime.drive_kind_available(DriveKind::C1571));
@@ -89,7 +89,7 @@ fn disks_go_in_and_out_and_other_media_are_refused() {
         Err(MachineError::UnsupportedMediaKind { .. })
     ));
     assert!(matches!(
-        runtime.eject_media("cartridge-1"),
+        runtime.eject_media("tape-1"),
         Err(MachineError::UnknownMediaSlot { .. })
     ));
     let mut no_drives = C128Runtime::blank(C128Model::C128Pal);

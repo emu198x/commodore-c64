@@ -875,6 +875,11 @@ impl<M: C64FamilyMachine> C64FamilyRuntime<M> {
         self.cartridge_image.as_deref()
     }
 
+    /// Keep the image of the cartridge now in the port, for the next reset.
+    pub(crate) fn set_cartridge_image(&mut self, image: Option<Vec<u8>>) {
+        self.cartridge_image = image;
+    }
+
     /// Restore the runtime-level expansion bookkeeping from a snapshot — the
     /// cartridge image and the GeoRAM/REU sizes and 1351-mouse port a reset
     /// rebuilds the machine from. Deliberately does NOT touch the machine: the

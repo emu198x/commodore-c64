@@ -210,13 +210,7 @@ pub fn profile_for(model: Model) -> MachineProfile {
             ),
             drive_8,
             drive_9,
-            MediaSlot::new(
-                "cartridge-1",
-                "Cartridge Port",
-                MediaKind::Cartridge,
-                false,
-                WritebackPolicy::InMemoryOnly,
-            ),
+            cartridge_slot(),
         ],
         capabilities: CapabilitySet::with_all([
             known_capability(emu198x_shell::capability::ids::AUDIO_OUTPUT),
@@ -249,12 +243,24 @@ fn drive_slots() -> [MediaSlot; 2] {
     })
 }
 
+/// The cartridge port, which the C64 and the C128 both have.
+fn cartridge_slot() -> MediaSlot {
+    MediaSlot::new(
+        "cartridge-1",
+        "Cartridge Port",
+        MediaKind::Cartridge,
+        false,
+        WritebackPolicy::InMemoryOnly,
+    )
+}
+
 /// Commodore 128 models.
 ///
 /// Both run the same international ROMs; the KERNAL tells PAL from NTSC by
 /// counting the VIC-IIe's lines. C64 mode runs the C64's own BASIC and KERNAL,
 /// which are optional. The machine does not yet model the 2 MHz clock, fast
-/// serial, the datasette or cartridges, so disks are the only media.
+/// serial, the datasette or the C128's own cartridges. Its media are disks and
+/// the C64's cartridges, which start C64 mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum C128Model {
     /// PAL C128: 8566 VIC-IIe, 985,248 Hz.
@@ -428,12 +434,12 @@ pub fn c128_profile_for(model: C128Model) -> MachineProfile {
     let (region, summary, clock_rate) = match model {
         C128Model::C128Pal => (
             Region::Pal,
-            "PAL Commodore 128 in C128 mode and C64 mode. The Z80 boots first and hands the bus to the 8502, which runs BASIC 7.0 to READY. on the 8566 VIC-IIe; with the 40/80 key down the KERNAL brings BASIC up on the 8563 VDC's 80-column screen instead. Real ROMs boot on both screens and load from a 1541, 1571 or 1581 at standard serial speed. GO64, or the Commodore key held at a reset, starts C64 mode, which needs the C64's BASIC and KERNAL ROMs. Not yet modelled: the 2 MHz clock, fast serial, the datasette and cartridges.",
+            "PAL Commodore 128 in C128 mode and C64 mode. The Z80 boots first and hands the bus to the 8502, which runs BASIC 7.0 to READY. on the 8566 VIC-IIe; with the 40/80 key down the KERNAL brings BASIC up on the 8563 VDC's 80-column screen instead. Real ROMs boot on both screens and load from a 1541, 1571 or 1581 at standard serial speed. GO64, a C64 cartridge, or the Commodore key held at a reset starts C64 mode, which needs the C64's BASIC and KERNAL ROMs. Not yet modelled: the 2 MHz clock, fast serial, the datasette and the C128's own cartridges.",
             ClockRate::from_hz(TIMING_PAL_BREADBIN.cpu_hz),
         ),
         C128Model::C128Ntsc => (
             Region::Ntsc,
-            "NTSC Commodore 128 in C128 mode and C64 mode on the 8564 VIC-IIe: the same international ROMs boot BASIC 7.0 to READY. on 40 or 80 columns and load from the same disk drives as the PAL machine. Not yet modelled: the 2 MHz clock, fast serial, the datasette and cartridges.",
+            "NTSC Commodore 128 in C128 mode and C64 mode on the 8564 VIC-IIe: the same international ROMs boot BASIC 7.0 to READY. on 40 or 80 columns and load from the same disk drives as the PAL machine. Not yet modelled: the 2 MHz clock, fast serial, the datasette and the C128's own cartridges.",
             ClockRate::from_hz(TIMING_NTSC_BREADBIN.cpu_hz),
         ),
     };
@@ -470,7 +476,10 @@ pub fn c128_profile_for(model: C128Model) -> MachineProfile {
             FirmwareRequirement::new("commodore-1571-dos-rom", "1571 DOS ROM", true),
             FirmwareRequirement::new("commodore-1581-dos-rom", "1581 DOS ROM", true),
         ],
-        media_slots: drive_slots().to_vec(),
+        media_slots: {
+            let [drive_8, drive_9] = drive_slots();
+            vec![drive_8, drive_9, cartridge_slot()]
+        },
         capabilities: CapabilitySet::with_all([
             known_capability(emu198x_shell::capability::ids::AUDIO_OUTPUT),
             known_capability("keyboard-matrix"),

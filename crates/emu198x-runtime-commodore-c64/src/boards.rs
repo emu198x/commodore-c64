@@ -915,6 +915,24 @@ impl C128 {
             Self::Ntsc(m) => m.set_port_state(state),
         }
     }
+    pub fn cartridge_state(&self) -> CartridgePortState {
+        match self {
+            Self::Pal(m) => m.cartridge_state(),
+            Self::Ntsc(m) => m.cartridge_state(),
+        }
+    }
+    pub fn set_cartridge_state(&mut self, state: CartridgePortState) -> Result<(), String> {
+        match self {
+            Self::Pal(m) => m.set_cartridge_state(state),
+            Self::Ntsc(m) => m.set_cartridge_state(state),
+        }
+    }
+    pub fn cartridge_port_mut(&mut self) -> &mut CartridgePort {
+        match self {
+            Self::Pal(m) => m.cartridge_port_mut(),
+            Self::Ntsc(m) => m.cartridge_port_mut(),
+        }
+    }
     pub fn control_ports_mut(&mut self) -> &mut ControlPorts {
         match self {
             Self::Pal(m) => m.control_ports_mut(),
