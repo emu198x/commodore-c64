@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.57.4](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-c128-v0.57.3...emu198x-common-commodore-c128-v0.57.4) - 2027-01-01
+
+### Added
+
+- *(c128)* run the 8502 at 2 MHz
+
 ## [0.57.3](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-c128-v0.57.2...emu198x-common-commodore-c128-v0.57.3) - 2027-01-01
 
 ### Added
