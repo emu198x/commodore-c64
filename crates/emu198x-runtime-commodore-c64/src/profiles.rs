@@ -434,12 +434,12 @@ pub fn c128_profile_for(model: C128Model) -> MachineProfile {
     let (region, summary, clock_rate) = match model {
         C128Model::C128Pal => (
             Region::Pal,
-            "PAL Commodore 128 in C128 mode and C64 mode. The Z80 boots first and hands the bus to the 8502, which runs BASIC 7.0 to READY. on the 8566 VIC-IIe; with the 40/80 key down the KERNAL brings BASIC up on the 8563 VDC's 80-column screen instead. Real ROMs boot on both screens and load from a 1541, 1571 or 1581 at standard serial speed. Its own cartridges run in C128 mode. GO64, a C64 cartridge, or the Commodore key held at a reset starts C64 mode, which needs the C64's BASIC and KERNAL ROMs. Not yet modelled: the 2 MHz clock, fast serial, the datasette and a function ROM in the internal socket.",
+            "PAL Commodore 128 in C128 mode and C64 mode. The Z80 boots first and hands the bus to the 8502, which runs BASIC 7.0 to READY. on the 8566 VIC-IIe; with the 40/80 key down the KERNAL brings BASIC up on the 8563 VDC's 80-column screen instead. Real ROMs boot on both screens and load from a 1541, 1571 or 1581 at standard serial speed. Its own cartridges, and a function ROM in the socket inside it, run in C128 mode. GO64, a C64 cartridge, or the Commodore key held at a reset starts C64 mode, which needs the C64's BASIC and KERNAL ROMs. Not yet modelled: the 2 MHz clock, fast serial and the datasette.",
             ClockRate::from_hz(TIMING_PAL_BREADBIN.cpu_hz),
         ),
         C128Model::C128Ntsc => (
             Region::Ntsc,
-            "NTSC Commodore 128 in C128 mode and C64 mode on the 8564 VIC-IIe: the same international ROMs boot BASIC 7.0 to READY. on 40 or 80 columns and load from the same disk drives as the PAL machine. Not yet modelled: the 2 MHz clock, fast serial, the datasette and a function ROM in the internal socket.",
+            "NTSC Commodore 128 in C128 mode and C64 mode on the 8564 VIC-IIe: the same international ROMs boot BASIC 7.0 to READY. on 40 or 80 columns and load from the same disk drives as the PAL machine. Not yet modelled: the 2 MHz clock, fast serial and the datasette.",
             ClockRate::from_hz(TIMING_NTSC_BREADBIN.cpu_hz),
         ),
     };
@@ -478,7 +478,14 @@ pub fn c128_profile_for(model: C128Model) -> MachineProfile {
         ],
         media_slots: {
             let [drive_8, drive_9] = drive_slots();
-            vec![drive_8, drive_9, cartridge_slot()]
+            let internal_rom = MediaSlot::new(
+                crate::c128::INTERNAL_ROM_SLOT,
+                "Internal Function ROM",
+                MediaKind::Cartridge,
+                false,
+                WritebackPolicy::InMemoryOnly,
+            );
+            vec![drive_8, drive_9, cartridge_slot(), internal_rom]
         },
         capabilities: CapabilitySet::with_all([
             known_capability(emu198x_shell::capability::ids::AUDIO_OUTPUT),

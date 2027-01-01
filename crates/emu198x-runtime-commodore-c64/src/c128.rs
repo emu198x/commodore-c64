@@ -8,14 +8,15 @@
 //! ([`C64FamilyRuntime::set_alternate_screen`]).
 //!
 //! Its disk drives are the C64's, on the same serial bus and in the same media
-//! slots, and its cartridge slot takes the C64's cartridges. The hooks for the
+//! slots, and its cartridge slot takes the C64's cartridges. A slot of its own
+//! stands for the function ROM socket inside it. The hooks for the
 //! C64's tape deck and user port keep their defaults: no transport, no loaders.
 
 use crate::boards::C128;
 use emu198x_common_commodore_c64::timing::C64Timing;
 use emu198x_common_commodore_c64::{CartridgePortState, ControlPorts, KeyboardMatrix};
-use emu198x_common_commodore_c128::C128Cartridge;
 use emu198x_common_commodore_c128::{C64Mode, C128Roms, RomError};
+use emu198x_common_commodore_c128::{C128Cartridge, InternalRom};
 use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
 use emu198x_mos_cia_6526::Cia6526;
@@ -34,6 +35,7 @@ const KERNAL_ROM_SIZE: usize = 0x4000;
 const BASIC_HALF_ROM_SIZE: usize = 0x4000;
 const CHARACTER_ROM_SIZE: usize = 0x2000;
 const CARTRIDGE_SLOT: &str = "cartridge-1";
+pub(crate) const INTERNAL_ROM_SLOT: &str = "internal-rom";
 
 /// The Commodore 128 runtime.
 pub type C128Runtime = C64FamilyRuntime<C128>;
@@ -262,8 +264,9 @@ impl C64FamilyMachine for C128 {
         self.restore_snapshot_state(snapshot)
     }
 
-    /// The machine's C64 mode, its control ports, its cartridge port, then the
-    /// C128 cartridge in that port. Saves before version 32 have no C128
+    /// The machine's C64 mode, its control ports, its cartridge port, the C128
+    /// cartridge in that port, then the ROM in its internal socket. Saves before
+    /// version 33 have no internal ROM, those before version 32 no C128
     /// cartridge, those before version 31 no cartridge port, those before version 30
     /// no control ports and those before version 29 no C64 mode either, though
     /// from version 28 they have the extras, left empty.
@@ -273,12 +276,13 @@ impl C64FamilyMachine for C128 {
             self.port_state(),
             self.cartridge_state(),
             self.c128_cartridge(),
+            self.internal_rom(),
         );
         Some(postcard::to_allocvec(&extras).expect("they always encode"))
     }
 
     fn extras_version() -> u32 {
-        crate::snapshot::FUNCTION_ROM_VERSION
+        crate::snapshot::INTERNAL_ROM_VERSION
     }
 
     fn restore_snapshot_with_extras(
@@ -301,10 +305,17 @@ impl C64FamilyMachine for C128 {
             [] => (CartridgePortState::default(), rest),
             _ => postcard::take_from_bytes(rest).map_err(|reason| reason.to_string())?,
         };
-        let c128_cartridge: Option<C128Cartridge> = match rest {
+        let (c128_cartridge, rest): (Option<C128Cartridge>, _) = match rest {
+            [] => (None, rest),
+            _ => postcard::take_from_bytes(rest).map_err(|reason| reason.to_string())?,
+        };
+        let internal_rom: Option<InternalRom> = match rest {
             [] => None,
             _ => postcard::from_bytes(rest).map_err(|reason| reason.to_string())?,
         };
+        if let Some(rom) = &internal_rom {
+            rom.check()?;
+        }
         let c64_mode = saved.or_roms_of(self.c64_mode());
         let mut restored = self.clone();
         restored.restore_snapshot_state(snapshot)?;
@@ -314,6 +325,7 @@ impl C64FamilyMachine for C128 {
         restored.set_port_state(ports);
         restored.set_cartridge_state(cartridge)?;
         restored.set_c128_cartridge(c128_cartridge);
+        restored.set_internal_rom(internal_rom);
         *self = restored;
         Ok(())
     }
@@ -321,7 +333,8 @@ impl C64FamilyMachine for C128 {
     /// The keys are held or locked down through a reset, and the KERNAL reads
     /// two of them as it starts: the Commodore key, for C64 mode, and 40/80.
     /// The C64's ROMs stay in their sockets, and the control ports as they are.
-    /// So does a C128 cartridge, with what its RAM, flash and EEPROM hold.
+    /// So does a C128 cartridge, with what its RAM, flash and EEPROM hold,
+    /// and the ROM in the internal socket.
     fn keep_from_before_reset(&mut self, previous: &Self) {
         self.keep_keys(previous);
         self.set_c64_mode(previous.c64_mode().after_reset())
@@ -331,6 +344,7 @@ impl C64FamilyMachine for C128 {
             cartridge.reset();
         }
         self.set_c128_cartridge(cartridge);
+        self.set_internal_rom(previous.internal_rom().cloned());
     }
 
     /// The cartridge stays in its slot, started afresh. A C128 one already has.
@@ -365,10 +379,21 @@ impl C64FamilyMachine for C128 {
         image: &MediaImage<'_>,
     ) -> Result<(), MachineError> {
         let slot = image.slot.as_ref();
+        let takes_cartridges = matches!(slot, CARTRIDGE_SLOT | INTERNAL_ROM_SLOT);
+        if takes_cartridges && image.kind != MediaKind::Cartridge {
+            return Err(MachineError::UnsupportedMediaKind { kind: image.kind });
+        }
+        if slot == INTERNAL_ROM_SLOT {
+            let rom = InternalRom::from_image(image.bytes).map_err(|reason| {
+                MachineError::InvalidMedia {
+                    slot: INTERNAL_ROM_SLOT.to_owned(),
+                    reason,
+                }
+            })?;
+            runtime.machine_mut().set_internal_rom(Some(rom));
+            return Ok(());
+        }
         if slot == CARTRIDGE_SLOT {
-            if image.kind != MediaKind::Cartridge {
-                return Err(MachineError::UnsupportedMediaKind { kind: image.kind });
-            }
             insert_cartridge(runtime.machine_mut(), image.bytes)?;
             runtime.set_cartridge_image(Some(image.bytes.to_vec()));
             return Ok(());
@@ -380,6 +405,10 @@ impl C64FamilyMachine for C128 {
         if slot == CARTRIDGE_SLOT {
             runtime.machine_mut().remove_cartridge();
             runtime.set_cartridge_image(None);
+            return Ok(());
+        }
+        if slot == INTERNAL_ROM_SLOT {
+            runtime.machine_mut().set_internal_rom(None);
             return Ok(());
         }
         runtime.eject_drive(drive_in_slot(slot)?)
