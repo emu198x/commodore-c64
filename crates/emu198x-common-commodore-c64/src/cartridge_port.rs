@@ -3,7 +3,7 @@
 //! The C64 and the C128 have the same port. A cartridge maps its ROM by pulling
 //! two lines low, `/EXROM` and `/GAME`, and each machine feeds them to its own
 //! memory map: the C64's PLA, or the C128's MMU and then the PLA in C64 mode.
-//! GeoRAM and the REU plug in here too, but are RAM and live in `memory`.
+//! GeoRAM and the REU plug in here too, but are RAM: see `expansion_ram`.
 
 use format198x_commodore_c64_crt::{CrtCartridge, parse as parse_crt};
 use serde::{Deserialize, Serialize};
@@ -329,7 +329,8 @@ impl CartridgePort {
 
     /// Whether the cartridge decodes all of `$DE00-$DFFF`, leaving none of it
     /// to a RAM expansion.
-    pub(crate) fn owns_io(&self) -> bool {
+    #[must_use]
+    pub fn owns_io(&self) -> bool {
         self.freeze_cart.is_some() || self.easyflash.is_some()
     }
 

@@ -11,10 +11,11 @@ use format198x_commodore_c64_tap::{TapParseError, TapSystem, TapVideo, encode_ta
 
 use crate::config::{C64Config, C64Model};
 use crate::control_ports::ControlPorts;
+use crate::expansion_ram::BaWatch;
 use crate::keyboard::KeyboardMatrix;
 use crate::memory::{C64Memory, C64MemorySnapshot, MemoryInitError};
 use crate::pots::PotConversion;
-use crate::reu::{DmaAccess, Reu, Stage};
+use crate::reu::{DmaAccess, Stage};
 
 mod supercpu;
 mod user_port;
@@ -87,11 +88,6 @@ pub struct C64 {
     ports: ControlPorts,
     /// The paddle conversion in progress, saved in [`C64Extras`].
     pots: PotConversion,
-    /// Sprite 0's DMA was on when last decided. This and the next field are
-    /// kept for the REU, and saved in [`C64Extras`].
-    sprite_0_dma: bool,
-    /// Cycles for which the REU has seen BA low, up to 2.
-    reu_ba_low: u8,
     phi2_cycles: u64,
     frame_count: u64,
     /// A CMD SuperCPU, which holds the 6510 off the bus while fitted.
@@ -142,8 +138,8 @@ impl C64Snapshot {
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct C64Extras {
     pots: PotConversion,
-    sprite_0_dma: bool,
-    reu_ba_low: u8,
+    /// What the REU has seen of BA.
+    reu_ba: BaWatch,
     /// The REU transfer in progress.
     reu_transfer: Option<Stage>,
 }
@@ -202,8 +198,6 @@ impl C64 {
             restore_nmi: false,
             ports: ControlPorts::default(),
             pots: PotConversion::default(),
-            sprite_0_dma: false,
-            reu_ba_low: 0,
             phi2_cycles: 0,
             frame_count: 0,
             supercpu: None,
@@ -637,35 +631,35 @@ impl C64 {
     /// 2048), zero-filled. Accessed through the `$DE00` window + `$DFFE`/`$DFFF`
     /// bank registers.
     pub fn attach_georam(&mut self, size_kb: usize) {
-        self.memory.attach_georam(size_kb);
+        self.memory.expansion.attach_georam(size_kb);
     }
 
     /// Detaches any GeoRAM expansion.
     pub fn detach_georam(&mut self) {
-        self.memory.detach_georam();
+        self.memory.expansion.detach_georam();
     }
 
     /// Whether a GeoRAM expansion is attached.
     #[must_use]
     pub fn has_georam(&self) -> bool {
-        self.memory.has_georam()
+        self.memory.expansion.has_georam()
     }
 
     /// Attaches a 17xx REU of `size_kb` KiB (typically 128, 256, or 512),
     /// zero-filled. The DMA controller responds at `$DF00-$DF0A`.
     pub fn attach_reu(&mut self, size_kb: usize) {
-        self.memory.attach_reu(size_kb);
+        self.memory.expansion.attach_reu(size_kb);
     }
 
     /// Detaches any REU.
     pub fn detach_reu(&mut self) {
-        self.memory.detach_reu();
+        self.memory.expansion.detach_reu();
     }
 
     /// Whether a REU is attached.
     #[must_use]
     pub fn has_reu(&self) -> bool {
-        self.memory.has_reu()
+        self.memory.expansion.has_reu()
     }
 
     /// Presses PLAY on the currently inserted datasette image.
@@ -704,7 +698,7 @@ impl C64 {
         self.cia2.tick();
         self.tick_pots();
         self.refresh_vic_bank();
-        self.watch_ba_for_reu();
+        self.memory.expansion.watch_ba(&self.vic);
         self.cpu.irq = self.vic.irq || self.cia1.irq || self.reu_irq();
         self.cpu.nmi = self.cia2.irq || self.restore_nmi || self.memory.cartridge.nmi();
         let dma = self.reu_dma_active();
@@ -750,7 +744,7 @@ impl C64 {
         self.cia2.tick();
         self.tick_pots();
         self.refresh_vic_bank();
-        self.watch_ba_for_reu();
+        self.memory.expansion.watch_ba(&self.vic);
         self.cpu.irq = self.vic.irq || self.cia1.irq || self.reu_irq();
         self.cpu.nmi = self.cia2.irq || self.restore_nmi || self.memory.cartridge.nmi();
         let dma = self.reu_dma_active();
@@ -783,50 +777,21 @@ impl C64 {
     }
 
     fn reu_irq(&self) -> bool {
-        self.memory.reu().is_some_and(Reu::irq)
+        self.memory.expansion.irq()
     }
 
     fn reu_ff00_write(&mut self) {
-        if let Some(reu) = self.memory.reu_mut() {
-            reu.ff00_write();
-        }
+        self.memory.expansion.ff00_write();
     }
 
     /// Whether a REU transfer is holding the CPU.
     fn reu_dma_active(&self) -> bool {
-        self.memory
-            .reu()
-            .is_some_and(|reu| reu.transfer().is_some())
-    }
-
-    /// Count the cycles for which the REU has seen BA low, up to 2.
-    ///
-    /// Sprite 0 pulls BA low three cycles before its pointer fetch, and that
-    /// is also the cycle that decides whether its DMA is on. When it has just
-    /// come on, BA falls too late in the cycle for the REU to see. The VIC-II
-    /// doesn't report DMA by sprite, so this takes it as already on if BA was
-    /// low for it on the line before. That is wrong only where sprite 0 starts
-    /// again on the line after it ended.
-    fn watch_ba_for_reu(&mut self) {
-        let mut low = self.vic.ba_low;
-        // The cycle is 55 on a PAL chip and 56 on an NTSC one, and the VIC-II
-        // has already moved on to the next.
-        let ntsc = u8::from(self.vic.model().cycles_per_line() > 63);
-        if self.vic.raster_cycle() == 56 + ntsc {
-            let on = self.vic.sprite_ba_is_low();
-            low &= !on || self.sprite_0_dma;
-            self.sprite_0_dma = on;
-        }
-        self.reu_ba_low = if low { (self.reu_ba_low + 1).min(2) } else { 0 };
+        self.memory.expansion.dma_active()
     }
 
     /// Run one cycle of the REU transfer that is holding the CPU.
     fn tick_reu(&mut self, mut bus: Option<&mut IecBus>) {
-        let Some(reu) = self.memory.reu_mut() else {
-            return;
-        };
-        let access = reu.next_access();
-        if reu.begin_cycle(self.reu_ba_low, self.vic.aec_is_low()) {
+        if let Some(access) = self.memory.expansion.begin_dma_cycle(self.vic.aec_is_low()) {
             let data = match access {
                 DmaAccess::None => 0xFF,
                 DmaAccess::Read(addr) => self.dma_read(addr, bus.as_deref_mut()),
@@ -835,9 +800,7 @@ impl C64 {
                     value
                 }
             };
-            if let Some(reu) = self.memory.reu_mut() {
-                reu.finish_access(data);
-            }
+            self.memory.expansion.finish_dma_access(data);
         }
         // /DMA takes the CPU off the bus at once, but it stops only at a read.
         // The second write of a read-modify-write that started the transfer
@@ -870,8 +833,8 @@ impl C64 {
     /// read side effects. Reads resolve through the current PLA mapping;
     /// writes retain the byte already driven on the CPU data pins.
     fn vic_phi2_bus(&self) -> VicPhi2Bus {
-        let access = match self.memory.reu().filter(|reu| reu.transfer().is_some()) {
-            Some(reu) => reu.next_access(),
+        let access = match self.memory.expansion.next_dma_access() {
+            Some(access) => access,
             None if self.cpu.rw => DmaAccess::Read(self.cpu.addr),
             None => DmaAccess::Write(self.cpu.addr, self.cpu.data),
         };
@@ -1028,8 +991,6 @@ impl C64 {
         self.frame_count = snapshot.frame_count;
         self.supercpu = snapshot.supercpu;
         self.pots = self.ports.steady_pots(self.phi2_cycles, &self.cia1);
-        self.sprite_0_dma = false;
-        self.reu_ba_low = 0;
         self.refresh_keyboard_scan();
         // The saved VIC bank is the output used by the next fetch, which can
         // differ from CIA2's selected bank during a C64C glue-logic transient.
@@ -1041,11 +1002,11 @@ impl C64 {
     /// Captures the state [`C64Snapshot`] doesn't hold.
     #[must_use]
     pub fn snapshot_extras(&self) -> C64Extras {
+        let (reu_transfer, reu_ba) = self.memory.expansion.timing();
         C64Extras {
             pots: self.pots,
-            sprite_0_dma: self.sprite_0_dma,
-            reu_ba_low: self.reu_ba_low,
-            reu_transfer: self.memory.reu().and_then(Reu::transfer),
+            reu_ba,
+            reu_transfer,
         }
     }
 
@@ -1053,11 +1014,9 @@ impl C64 {
     /// has restored the state saved with them.
     pub fn restore_snapshot_extras(&mut self, extras: C64Extras) {
         self.pots = extras.pots;
-        self.sprite_0_dma = extras.sprite_0_dma;
-        self.reu_ba_low = extras.reu_ba_low;
-        if let Some(reu) = self.memory.reu_mut() {
-            reu.set_transfer(extras.reu_transfer);
-        }
+        self.memory
+            .expansion
+            .set_timing(extras.reu_transfer, extras.reu_ba);
     }
 
     /// CPU-visible read through banked memory and the current board I/O state.
@@ -1169,8 +1128,7 @@ impl C64 {
                 .memory
                 .cartridge
                 .io_read(addr)
-                .or_else(|| self.memory.reu_mut()?.read(addr))
-                .or_else(|| self.memory.georam_read(addr))
+                .or_else(|| self.memory.expansion.io_read(addr))
                 .unwrap_or_else(|| self.vic.phi1_data()),
             _ => 0xFF,
         }

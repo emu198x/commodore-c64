@@ -78,12 +78,14 @@ pub(crate) enum Stage {
     Failed,
 }
 
-/// The C64 bus access the controller makes in a cycle.
+/// The bus access a REU transfer makes in a cycle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum DmaAccess {
+pub enum DmaAccess {
     /// The cycle passes without one.
     None,
+    /// Read this address.
     Read(u16),
+    /// Write this byte there.
     Write(u16, u8),
 }
 
@@ -93,6 +95,13 @@ enum Kind {
     Fetch,
     Swap,
     Verify,
+}
+
+impl ReuState {
+    /// Whether it has no RAM, which no unit could.
+    pub(crate) fn has_no_ram(&self) -> bool {
+        self.ram.is_empty()
+    }
 }
 
 #[derive(Clone)]
@@ -165,18 +174,23 @@ impl Reu {
     /// The register at `addr`, or `None` where the controller doesn't answer.
     /// The registers repeat every 32 bytes, and the unused ones read as `$FF`.
     pub(crate) fn read(&mut self, addr: u16) -> Option<u8> {
+        let value = self.peek(addr)?;
+        if addr & 0xFF1F == 0xDF00 {
+            // Reading the status clears the flags and the IRQ line.
+            self.state.status = 0;
+            self.state.irq = false;
+        }
+        Some(value)
+    }
+
+    /// What [`Self::read`] would give, without its side effects.
+    pub(crate) fn peek(&self, addr: u16) -> Option<u8> {
         if self.transfer.is_some() || addr < 0xDF00 {
             return None;
         }
-        let state = &mut self.state;
+        let state = &self.state;
         Some(match addr & 0xFF1F {
-            0xDF00 => {
-                // Reading the status clears the flags and the IRQ line.
-                let value = state.status | self.size;
-                state.status = 0;
-                state.irq = false;
-                value
-            }
+            0xDF00 => state.status | self.size,
             0xDF01 => state.command,
             0xDF02 => state.c64_addr as u8,
             0xDF03 => (state.c64_addr >> 8) as u8,
