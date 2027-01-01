@@ -1286,15 +1286,19 @@ fn diff_by_row() {
     );
 }
 
-/// Measure all 17 staged sprite split programs on both PAL chip families.
-/// This records residuals, not a conformance pass: two reverse-transition
-/// 8565 references differ from native VICE 3.10 by 44 pixels. See issue #1630.
-/// `SPRITE_SURVEY_OUTPUT` retains image identities and mismatch coordinates.
+/// All 17 sprite split programs, on both PAL chip families. Each rewrites one
+/// sprite register part way through the line: X position, X-expand, priority,
+/// multicolour or colour. Native VICE x64sc 3.10 itself draws 44 dots of two
+/// 8565 programs differently from their stored references, and so does this
+/// (emu198x#1630). `SPRITE_SURVEY_OUTPUT` retains image identities and mismatch
+/// coordinates.
 #[test]
-#[ignore = "DIAGNOSTIC: measure sprite split references across chip models"]
-fn survey_sprite_multicolour_models() {
-    assert!(roms_present(), "C64 ROMs required");
-    let dir = testbench_dir().expect("VIC-II testbench required");
+#[ignore = "FIXTURE: strict sprite split parity requires C64 ROMs + VIC-II testbench"]
+fn sprite_splits_match_vice_on_both_chip_families() {
+    if !roms_present() || testbench_dir().is_none() {
+        emu198x_test_skip::skip!("C64 ROMs or VIC-II testbench not staged");
+    }
+    let dir = testbench_dir().expect("checked");
     let mut paths: Vec<_> = std::fs::read_dir(dir.join("spritesplit/references"))
         .expect("references")
         .map(|p| p.expect("entry").path())
@@ -1303,6 +1307,7 @@ fn survey_sprite_multicolour_models() {
     paths.sort();
     assert_eq!(paths.len(), 17);
     let mut rows = Vec::new();
+    let mut failures = Vec::new();
     for path in paths {
         let name = path
             .file_name()
@@ -1323,13 +1328,47 @@ fn survey_sprite_multicolour_models() {
             );
             let comparison = compare_indexed(&fb, &reference, VICE_CROP_X, VICE_CROP_Y);
             let mismatches = indexed_mismatches(&comparison, &reference);
-            eprintln!("{name}{suffix}: {}", mismatches.len());
+            let stale = match (name, suffix) {
+                ("ss-mc-hires" | "ss-mc-hires-exp", "-8565") => 44,
+                _ => 0,
+            };
+            if mismatches.len() != stale {
+                failures.push(format!("{name}{suffix}: {}", mismatches.len()));
+            }
             rows.push(serde_json::json!({"name":name,"model":suffix,"mismatches":mismatches,
                 "actual_sha256":sha256_hex(&comparison.actual),"reference_sha256":sha256_hex(&comparison.reference)}));
         }
     }
     if let Ok(path) = std::env::var("SPRITE_SURVEY_OUTPUT") {
         std::fs::write(path, serde_json::to_vec_pretty(&rows).expect("json")).expect("write");
+    }
+    assert!(
+        failures.is_empty(),
+        "sprite splits disagree: {}",
+        failures.join(", ")
+    );
+}
+
+/// The testbench's two collision-timing programs read `$D01E` or `$D01F` on
+/// successive cycles and compare what they saw with results from a C64 and a
+/// C64C. They turn the border green for a pass and red for a failure.
+#[test]
+#[ignore = "FIXTURE: collision timing requires C64 ROMs + VIC-II testbench"]
+fn sprite_collisions_register_on_the_cycle_real_machines_do() {
+    if !roms_present() || testbench_dir().is_none() {
+        emu198x_test_skip::skip!("C64 ROMs or VIC-II testbench not staged");
+    }
+    for program in ["sprite-sprite", "sprite-gfx"] {
+        for model in [Model::C64PalBreadbin, Model::C64cPal] {
+            let mut session = prepare_testprog_on(
+                &format!("spritecollisions/{program}-collision-cycle.prg"),
+                model,
+                TIMING_PAL_BREADBIN.cycles_per_frame,
+            );
+            session.run_frames(200).expect("collision program");
+            let border = session.machine_mut().machine_mut().cpu_read(0xD020) & 15;
+            assert_eq!(border, 5, "{program} on {model:?}: 5 passes, 10 fails");
+        }
     }
 }
 

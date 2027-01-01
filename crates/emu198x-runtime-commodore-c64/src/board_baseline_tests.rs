@@ -99,10 +99,20 @@ where
             .collect(),
     )
 }
-/// Whether `saved` holds everything the version-25 state `old` does, byte for
-/// byte. A later version may only change the version and add to the end.
+/// Whether `saved` holds everything the version-25 state `old` does. A later
+/// version may change the version and add to the end. Nothing else may differ
+/// but the mask of sprites halted by their own fetch: the VIC-II now applies a
+/// fetch as the cell it falls in is drawn, a cycle later than it did (#1681).
 fn holds(saved: &[u8], old: &[u8]) -> bool {
-    saved[0] >= old[0] && saved.len() >= old.len() && saved[1..old.len()] == old[1..]
+    if saved[0] < old[0] || saved.len() < old.len() {
+        return false;
+    }
+    let mut differences = (1..old.len()).filter(|&at| saved[at] != old[at]);
+    let halt_mask = |byte: u8| byte == 0 || byte.is_power_of_two();
+    differences
+        .next()
+        .is_none_or(|at| halt_mask(saved[at]) && halt_mask(old[at]))
+        && differences.next().is_none()
 }
 /// The next three encoded fields, and the state after them.
 fn continuation<M: C64FamilyMachine>(r: &mut C64FamilyRuntime<M>) -> (Vec<u8>, Vec<u8>)
@@ -191,7 +201,7 @@ fn check<M: C64FamilyMachine>(
     // The files are saves that a released version made.
     restored.restore(&old).expect("restore");
     assert!(
-        restored.snapshot().expect("reencode") == saved,
+        holds(&restored.snapshot().expect("reencode"), &saved),
         "{name}: exact reencode"
     );
     assert!(
@@ -213,4 +223,78 @@ fn original_v25_states_and_first_three_native_fields_remain_exact() {
     for m in C128Model::ALL {
         check(m.model_id(), c128(m), c128(m));
     }
+}
+
+/// A C64 with eight solid sprites on lines 101-121, stopped part way through
+/// one of those lines with some of them half drawn.
+fn sprites_half_drawn(model: Model) -> C64Runtime {
+    let mut runtime = c64(model);
+    for _ in 0..3 {
+        field(&mut runtime);
+    }
+    let machine = runtime.machine_mut();
+    for offset in 0..0x40 {
+        machine.poke(0x3000 + offset, 0xb6);
+    }
+    for sprite in 0..8u16 {
+        machine.poke(0x07f8 + sprite, 0xc0);
+        machine.cpu_write(0xd000 + sprite * 2, 40 + sprite as u8 * 26);
+        machine.cpu_write(0xd001 + sprite * 2, 100);
+        machine.cpu_write(0xd027 + sprite, 1 + sprite as u8);
+    }
+    machine.cpu_write(0xd01c, 0x0f);
+    machine.cpu_write(0xd01d, 0x33);
+    machine.cpu_write(0xd015, 0xff);
+    // The sprites start on the next frame's line 101.
+    let now = runtime.time().get();
+    let line = u64::from(runtime.machine().raster_line());
+    let cycle = u64::from(runtime.machine().cycle_in_line());
+    let to_go = (312 - line + 110) * 63 + 30 - cycle;
+    runtime
+        .run_until(
+            MachineTime::new(now + to_go),
+            &mut HostIo {
+                input_events: &[],
+                frame_sink: &mut LatestFrameCapture::default(),
+                audio_sink: &mut AudioCapture::default(),
+                trace_sink: &mut NullTraceSink,
+            },
+        )
+        .expect("part of a frame");
+    runtime
+}
+
+/// A save that 0.58.8 made half way through a line of sprites still loads. Its
+/// sprites are two cells further on than this version's would be, so the rest
+/// of that line may differ. Nothing after it does.
+#[test]
+fn a_released_save_taken_mid_sprite_settles_within_a_line() {
+    const LINE: usize = 110;
+    let mut live = sprites_half_drawn(Model::C64PalBreadbin);
+    assert_eq!(usize::from(live.machine().raster_line()), LINE);
+    let save =
+        std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(
+            "../../test-data/commodore/sprites-half-drawn-v28/commodore-c64-pal-breadbin.state",
+        ))
+        .expect("released save");
+    let mut restored = C64Runtime::blank(Model::C64PalBreadbin);
+    restored.restore(&save).expect("restore");
+
+    let (expected, sound) = field(&mut live);
+    let (picture, restored_sound) = field(&mut restored);
+    assert!(restored_sound == sound, "sound");
+    let row = expected.pixels.len() / 312;
+    for (line, (ours, theirs)) in picture
+        .pixels
+        .chunks(row)
+        .zip(expected.pixels.chunks(row))
+        .enumerate()
+    {
+        assert!(line == LINE || ours == theirs, "line {line}");
+    }
+    assert!(field(&mut restored) == field(&mut live), "the next field");
+    assert!(
+        restored.snapshot().expect("restored") == live.snapshot().expect("live"),
+        "state after it"
+    );
 }
