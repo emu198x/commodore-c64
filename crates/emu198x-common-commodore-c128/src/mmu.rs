@@ -60,6 +60,8 @@ pub(crate) enum Target {
     C64Kernal(u16),
     /// A C64 cartridge's ROM, in C64 mode, by the byte it answers with.
     Cartridge(u8),
+    /// Nothing answers.
+    OpenBus,
 }
 
 /// A write to the MMU that the machine has to act on.
@@ -195,10 +197,35 @@ impl Mmu {
     /// Where an 8502 access lands. Addresses 0 and 1, the 8502's own port,
     /// are the machine's to handle before asking.
     pub(crate) fn target_8502(&self, addr: u16) -> Target {
+        match addr {
+            0xFF00..=0xFF04 => Target::MmuMirror((addr - 0xFF00) as u8),
+            _ => self.mapped(addr),
+        }
+    }
+
+    /// Where an access from the expansion port lands. It pulls AEC low, which
+    /// the MMU takes for the VIC's: CR still maps the ROMs and the I/O chips,
+    /// but the RAM bank is the VIC's, without common RAM or the page pointers,
+    /// and the MMU's own registers are out of reach (*C-128/C128D Service
+    /// Manual*, Commodore, 1987, "DMA Capability" and the RAM configuration
+    /// register).
+    pub(crate) fn target_dma(&self, addr: u16) -> Target {
+        match self.mapped(addr) {
+            Target::Ram(_) => Target::Ram(self.dma_ram_address(addr)),
+            target => target,
+        }
+    }
+
+    /// The RAM at `addr` for an access from the expansion port.
+    pub(crate) fn dma_ram_address(&self, addr: u16) -> u32 {
+        (self.vic_bank() << 16) | u32::from(addr)
+    }
+
+    /// What CR maps at `addr`, under the registers at `$FF00-$FF04`.
+    fn mapped(&self, addr: u16) -> Target {
         let cr = self.regs[0];
         let high = (cr >> 4) & 0x03;
         match addr {
-            0xFF00..=0xFF04 => Target::MmuMirror((addr - 0xFF00) as u8),
             0x4000..=0x7FFF if cr & 0x02 == 0 => Target::Basic(addr - 0x4000),
             0x8000..=0xBFFF => match (cr >> 2) & 0x03 {
                 0 => Target::Basic(addr - 0x4000),

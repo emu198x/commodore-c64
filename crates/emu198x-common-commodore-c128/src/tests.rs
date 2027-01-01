@@ -674,3 +674,204 @@ fn the_vic_shows_the_8502s_bytes_at_2_mhz_unless_it_is_blanked() {
     assert!(colours(false, true) > steady);
     assert_eq!(colours(true, true), colours(true, false));
 }
+
+/// Program a REU to move `length` bytes between `addr` and its own address 0,
+/// then run the transfer. Bit 4 of `command` starts it at once.
+fn transfer(c128: &mut C128, command: u8, addr: u16, length: u16) {
+    for (register, value) in [(2, addr), (4, 0), (7, length)] {
+        for (at, byte) in value.to_le_bytes().into_iter().enumerate() {
+            c128.write_8502(0xDF00 + register + at as u16, byte);
+        }
+    }
+    c128.write_8502(0xDF06, 0);
+    c128.write_8502(0xDF01, command);
+    while c128.expansion_ram().dma_active() {
+        c128.tick();
+    }
+}
+
+const STASH: u8 = 0x90;
+const FETCH: u8 = 0x91;
+
+/// RCR at `$D506`.
+fn set_rcr(c128: &mut C128, value: u8) {
+    c128.write_8502(0xD506, value);
+}
+
+#[test]
+fn a_transfer_uses_the_vics_ram_bank_whatever_the_8502_sees() {
+    let mut c128 = running(&[0x4C, 0x05, 0xE0]);
+    c128.expansion_ram_mut().attach_reu(512);
+    c128.memory.ram[0x0_0200] = 0x11;
+    c128.memory.ram[0x1_0200] = 0x22;
+    // The 8502 is in bank 0, with the bottom 1 KB common to both banks.
+    set_rcr(&mut c128, 0x44);
+    assert_eq!(c128.peek(0x0200), 0x11);
+    transfer(&mut c128, STASH, 0x0200, 1);
+    c128.memory.ram[0x1_0200] = 0;
+    transfer(&mut c128, FETCH, 0x0200, 1);
+    assert_eq!(c128.ram(0x1_0200), 0x22);
+    assert_eq!(c128.ram(0x0_0200), 0x11);
+    set_rcr(&mut c128, 0x04);
+    transfer(&mut c128, FETCH, 0x0200, 1);
+    assert_eq!(c128.ram(0x0_0200), 0x22);
+}
+
+#[test]
+fn a_transfer_ignores_the_page_pointers_and_the_8502s_port() {
+    let mut c128 = running(&[0x4C, 0x05, 0xE0]);
+    c128.expansion_ram_mut().attach_reu(128);
+    c128.write_8502(0xD507, 0x30); // zero page at $3000
+    c128.memory.ram[..4].copy_from_slice(&[1, 2, 3, 4]);
+    c128.memory.ram[0x3000..0x3004].fill(0xEE);
+    let port = c128.peek(1);
+    transfer(&mut c128, STASH, 0, 4);
+    transfer(&mut c128, FETCH, 0x2000, 4);
+    assert_eq!(c128.memory.ram[0x2000..0x2004], [1, 2, 3, 4]);
+    transfer(&mut c128, FETCH, 0, 4);
+    assert_eq!(c128.peek(1), port);
+}
+
+/// CR still maps the ROMs and the chips, but not the MMU's own registers.
+#[test]
+fn a_transfer_reaches_the_roms_and_the_chips_but_not_the_mmu() {
+    let mut c128 = running(&[0x4C, 0x05, 0xE0]);
+    c128.expansion_ram_mut().attach_reu(128);
+    transfer(&mut c128, STASH, 0xE000, 2);
+    transfer(&mut c128, FETCH, 0x2000, 2);
+    assert_eq!(c128.memory.ram[0x2000..0x2002], [0xA9, 0x1B], "the KERNAL");
+    transfer(&mut c128, FETCH, 0xD020, 1);
+    assert_eq!(c128.peek(0xD020) & 0x0F, 0x09, "the border colour");
+
+    c128.memory.ram[0x2000..0x2005].fill(0xFF);
+    transfer(&mut c128, STASH, 0x2000, 5);
+    let (rcr, cr) = (c128.peek(0xD506), c128.peek(0xFF00));
+    transfer(&mut c128, FETCH, 0xD506, 1);
+    transfer(&mut c128, FETCH, 0xFF00, 5);
+    assert_eq!((c128.peek(0xD506), c128.peek(0xFF00)), (rcr, cr));
+    assert_eq!(c128.memory.ram[0xFF00..0xFF05], [0xFF; 5]);
+}
+
+/// The KERNAL starts a transfer this way, to map the caller's bank for it: the
+/// write to `$FF00` takes effect in the MMU and lets the REU go.
+#[test]
+fn a_write_to_ff00_sets_the_memory_map_and_starts_a_waiting_transfer() {
+    for fast in [false, true] {
+        let mut roms = handover_roms();
+        // LDX #$3E  STX $FF00  LDA #$3F  LDY #$81  STY $DF01  STA $FF00
+        // INC $0400  STX $FF00  then loop. I/O is mapped by $3E and not by $3F.
+        let code = [
+            &[0xA2, 0x3E, 0x8E, 0x00, 0xFF][..],
+            &speed(fast),
+            &[0xA9, 0x3F, 0xA0, 0x81, 0x8C, 0x01, 0xDF, 0x8D, 0x00, 0xFF],
+            &[0xEE, 0x00, 0x04, 0x8E, 0x00, 0xFF, 0x4C, 0x1A, 0x10],
+        ]
+        .concat();
+        roms.0[0x2000..0x2003].copy_from_slice(&[0x4C, 0x00, 0x10]);
+        let mut c128 = machine(&roms);
+        c128.expansion_ram_mut().attach_reu(128);
+        c128.memory.ram[0x3000..0x3010].fill(0x77);
+        transfer(&mut c128, STASH, 0x3000, 0x10);
+        // Under the I/O chips, so it shows which map the transfer saw.
+        for (register, value) in [
+            (2, 0x00),
+            (3, 0xD0),
+            (4, 0),
+            (5, 0),
+            (6, 0),
+            (7, 0x10),
+            (8, 0),
+        ] {
+            c128.write_8502(0xDF00 + register, value);
+        }
+        c128.memory.ram[0x1000..0x1000 + code.len()].copy_from_slice(&code);
+        c128.run_frame();
+        c128.run_frame();
+        assert_eq!(c128.memory.ram[0xD000..0xD010], [0x77; 0x10], "{fast}");
+        assert_eq!(c128.ram(0x0400), 1, "the 8502 carries on");
+        assert_eq!(c128.peek(0xFF00), 0x3E);
+    }
+}
+
+#[test]
+fn the_reu_moves_a_byte_a_cycle_and_interrupts_when_it_is_done() {
+    let mut c128 = running(&[0x4C, 0x05, 0xE0]);
+    c128.expansion_ram_mut().attach_reu(128);
+    c128.write_8502(0xD011, 0); // blank, so without badlines
+    while c128.raster_line() != 20 {
+        c128.tick();
+    }
+    c128.write_8502(0xDF09, 0xC0); // interrupt at the end of the block
+    let before = c128.phi2_cycles();
+    transfer(&mut c128, STASH, 0x2000, 1000);
+    assert_eq!(c128.phi2_cycles() - before, 1000);
+    c128.tick();
+    assert!(c128.cpu().irq);
+    assert_eq!(c128.peek(0xDF00), 0xC0, "peeking changes nothing");
+    assert_eq!(c128.read_8502(0xDF00), 0xC0);
+    c128.tick();
+    assert!(!c128.cpu().irq, "reading the status lets /IRQ go");
+}
+
+#[test]
+fn a_step_runs_through_a_transfer() {
+    // LDA #$90  STA $DF01  INX  then loop.
+    let program = [0xA9, 0x90, 0x8D, 0x01, 0xDF, 0xE8, 0x4C, 0x05, 0xE0];
+    let mut roms = handover_roms();
+    roms.0[0x2000..0x2000 + program.len()].copy_from_slice(&program);
+    let mut c128 = machine(&roms);
+    c128.expansion_ram_mut().attach_reu(128);
+    while c128.cpu().regs.pc != 0xE005 || !c128.cpu().instruction_complete() {
+        c128.step_instruction();
+    }
+    // A length of 0 is 65,536 bytes.
+    assert!(c128.expansion_ram().dma_active());
+    assert!(c128.step_instruction() > 0x1_0000);
+    assert_eq!(c128.cpu().regs.pc, 0xE006);
+}
+
+#[test]
+fn georam_shows_a_page_of_itself_in_either_mode() {
+    for mut c128 in [running(&[0x4C, 0x05, 0xE0]), c64_mode_machine()] {
+        set_port(&mut c128, 0x37);
+        c128.expansion_ram_mut().attach_georam(512);
+        for block in [0_u8, 31] {
+            c128.write_8502(0xDFFF, block);
+            c128.write_8502(0xDFFE, 0x3F);
+            c128.write_8502(0xDE10, 0xA0 | block);
+        }
+        for block in [0_u8, 31] {
+            c128.write_8502(0xDFFF, block);
+            assert_eq!(c128.read_8502(0xDE10), 0xA0 | block);
+        }
+    }
+}
+
+#[test]
+fn c64_mode_transfers_as_a_c64_does() {
+    let mut c128 = c64_mode_machine();
+    c128.expansion_ram_mut().attach_reu(512);
+    set_port(&mut c128, 0x37);
+    transfer(&mut c128, STASH, 0xA000, 1);
+    transfer(&mut c128, FETCH, 0xA000, 1);
+    assert_eq!(
+        c128.ram(0xA000),
+        0xBB,
+        "BASIC V2, written to the RAM under it"
+    );
+    // All RAM, where $FF00 is an ordinary address that starts a transfer.
+    c128.write_8502(0xDF02, 0x00);
+    c128.write_8502(0xDF03, 0xC0);
+    c128.write_8502(0xDF04, 0);
+    c128.write_8502(0xDF07, 1);
+    c128.write_8502(0xDF08, 0);
+    c128.write_8502(0xDF01, 0x81);
+    set_port(&mut c128, 0x34);
+    assert!(!c128.expansion_ram().dma_active());
+    c128.write_8502(0xFF00, 0x5A);
+    assert!(c128.expansion_ram().dma_active());
+    while c128.expansion_ram().dma_active() {
+        c128.tick();
+    }
+    assert_eq!((c128.ram(0xC000), c128.ram(0xFF00)), (0xBB, 0x5A));
+}
