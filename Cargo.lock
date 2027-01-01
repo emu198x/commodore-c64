@@ -252,6 +252,7 @@ dependencies = [
 name = "emu198x-common-commodore-c128"
 version = "0.57.2"
 dependencies = [
+ "emu198x-commodore-datasette",
  "emu198x-common-commodore-c64",
  "emu198x-common-commodore-iec",
  "emu198x-mos-6502",
@@ -260,6 +261,7 @@ dependencies = [
  "emu198x-mos-vic-ii",
  "emu198x-zilog-z80",
  "format198x-commodore-c64-crt",
+ "format198x-commodore-c64-tap",
  "postcard",
  "serde",
  "serde-big-array",

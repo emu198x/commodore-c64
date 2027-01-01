@@ -87,6 +87,54 @@ impl<B: Board> C128Core<B> {
     pub fn set_internal_rom(&mut self, rom: Option<InternalRom>) {
         self.inner.set_internal_rom(rom)
     }
+    /// Forward the `C128::set_caps_lock` operation.
+    pub fn set_caps_lock(&mut self, down: bool) {
+        self.inner.set_caps_lock(down)
+    }
+    /// Forward the `C128::caps_lock` operation.
+    pub fn caps_lock(&self) -> bool {
+        self.inner.caps_lock()
+    }
+    /// Forward the `C128::set_extra_key` operation.
+    pub fn set_extra_key(&mut self, line: u8, column: u8, pressed: bool) {
+        self.inner.set_extra_key(line, column, pressed)
+    }
+    /// Forward the `C128::datasette` operation.
+    pub fn datasette(&self) -> &Datasette {
+        self.inner.datasette()
+    }
+    /// Forward the `C128::connect_datasette` operation.
+    pub fn connect_datasette(&mut self, datasette: Datasette) {
+        self.inner.connect_datasette(datasette)
+    }
+    /// Forward the `C128::load_tap_bytes` operation.
+    ///
+    /// # Errors
+    ///
+    /// As that operation.
+    pub fn load_tap_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.inner.load_tap_bytes(bytes)
+    }
+    /// Forward the `C128::insert_blank_writable_tape` operation.
+    pub fn insert_blank_writable_tape(&mut self) {
+        self.inner.insert_blank_writable_tape()
+    }
+    /// Forward the `C128::flush_tape_image` operation.
+    ///
+    /// # Errors
+    ///
+    /// As that operation.
+    pub fn flush_tape_image(&self) -> Result<Option<Vec<u8>>, String> {
+        self.inner.flush_tape_image()
+    }
+    /// Forward the `C128::play_tape` operation.
+    pub fn play_tape(&mut self) {
+        self.inner.play_tape()
+    }
+    /// Forward the `C128::stop_tape` operation.
+    pub fn stop_tape(&mut self) {
+        self.inner.stop_tape()
+    }
     /// Forward the `C128::insert_cartridge` operation.
     pub fn insert_cartridge(&mut self, image: &[u8]) -> Result<(), String> {
         self.inner.insert_cartridge(image)

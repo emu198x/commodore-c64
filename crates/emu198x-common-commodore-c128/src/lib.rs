@@ -26,8 +26,7 @@
 //!
 //! The reference is VICE (`src/c128`, `src/vdc`), with the Commodore
 //! C-128/C128D Service Manual (1987) for C64 mode. Not modelled yet: 2 MHz
-//! mode (`$D030` bit 0 is held but the 8502 stays at 1 MHz), fast serial, the
-//! datasette and a function ROM in the socket inside the machine.
+//! mode (`$D030` bit 0 is held but the 8502 stays at 1 MHz) and fast serial.
 
 mod c64_mode;
 mod function_rom;
@@ -37,6 +36,7 @@ mod mmu;
 mod vdc;
 
 pub use c64_mode::C64Mode;
+pub use emu198x_commodore_datasette::Datasette;
 use emu198x_common_commodore_c64::KeyboardMatrix;
 use emu198x_common_commodore_c64::pla::{self, Selected};
 use emu198x_common_commodore_c64::prg_loader::{self, RamAccess};
@@ -52,6 +52,7 @@ use emu198x_mos_vic_ii::{Vic, VicMemory, VicModel, VicPhi2Bus};
 use emu198x_zilog_z80::BusOp;
 pub use emu198x_zilog_z80::Z80;
 use format198x_commodore_c64_crt::{CrtSystem, system as crt_system};
+use format198x_commodore_c64_tap::{TapSystem, TapVideo, encode_tap, parse_tap};
 pub use function_rom::C128Cartridge;
 pub use internal_rom::InternalRom;
 use mmu::{Mmu, MmuEvent, Target};
@@ -165,16 +166,37 @@ struct Memory {
     /// [`C128::internal_rom`].
     #[serde(skip)]
     internal_rom: Option<InternalRom>,
+    /// The tape deck. Left out in the same way. See [`C128::datasette`].
+    #[serde(skip)]
+    datasette: Datasette,
+    /// The CAPS LOCK key is down. Left out in the same way.
+    #[serde(skip)]
+    caps_lock: bool,
 }
 
 impl Memory {
     /// The port's pins as the 8502 reads them: its outputs, and the inputs
     /// that are pulled up. Those are the banking lines (bits 0-2), cassette
-    /// sense (4) and CAPS LOCK (6), with neither key down. The cassette's
-    /// write and motor lines (3 and 5) have no pull-up, and bit 7 is not
-    /// connected (VICE `mem_pla_config_changed`).
+    /// sense (4) and CAPS LOCK (6), which a key that is down pulls low. The
+    /// cassette's write and motor lines (3 and 5) have no pull-up, and bit 7
+    /// is not connected (VICE `mem_pla_config_changed`).
     fn port_pins(&self) -> u8 {
-        (self.port_data & self.port_direction) | (0x57 & !self.port_direction)
+        let mut inputs = 0x57;
+        if self.datasette.sense_active() {
+            inputs &= !0x10;
+        }
+        if self.caps_lock {
+            inputs &= !0x40;
+        }
+        (self.port_data & self.port_direction) | (inputs & !self.port_direction)
+    }
+
+    /// Put the port's motor and write lines on the tape deck. The motor runs
+    /// while bit 5 is an output driven low.
+    fn refresh_tape_lines(&mut self) {
+        let motor = self.port_direction & !self.port_data & 0x20 != 0;
+        self.datasette.set_motor_on(motor);
+        self.datasette.set_write_line(self.port_pins() & 0x08 != 0);
     }
 
     /// Port bit 0 picks the colour RAM bank the CPU sees, bit 1 the one the
@@ -307,6 +329,8 @@ impl C128 {
             cartridge: CartridgePort::default(),
             c128_cartridge: None,
             internal_rom: None,
+            datasette: Datasette::new(),
+            caps_lock: false,
         };
         let timing = model.timing();
         let mut cia1 = Cia6526::new_with_tod(timing.cia_tod_divider);
@@ -342,6 +366,7 @@ impl C128 {
         };
         machine.refresh_keyboard_scan();
         machine.refresh_vic_bank();
+        machine.memory.refresh_tape_lines();
         Ok(machine)
     }
 
@@ -592,12 +617,108 @@ impl C128 {
         self.mmu.set_80_column_key(down);
     }
 
+    /// Lock the CAPS LOCK key down, or let it up.
+    pub fn set_caps_lock(&mut self, down: bool) {
+        self.memory.caps_lock = down;
+    }
+
+    /// Whether the CAPS LOCK key is down. A serialised machine does not include
+    /// this, so a save has to carry it as well.
+    #[must_use]
+    pub const fn caps_lock(&self) -> bool {
+        self.memory.caps_lock
+    }
+
+    /// Press or let up one of the keys a C64 does not have, on line K0-K2
+    /// (`line` 0-2) and CIA 1 port B's `column`. The VIC-IIe scans them through
+    /// `$D02F`.
+    pub fn set_extra_key(&mut self, line: u8, column: u8, pressed: bool) {
+        let Some(keys) = self.extra_keys.get_mut(usize::from(line)) else {
+            return;
+        };
+        let bit = 1_u8.checked_shl(column.into()).unwrap_or(0);
+        if pressed {
+            *keys |= bit;
+        } else {
+            *keys &= !bit;
+        }
+    }
+
+    /// The tape deck, with the tape in it. A serialised machine does not include
+    /// this, so a save has to carry it as well.
+    #[must_use]
+    pub const fn datasette(&self) -> &Datasette {
+        &self.memory.datasette
+    }
+
+    /// Plug in `datasette` in place of the tape deck. The machine's motor and
+    /// write lines take effect on it at once.
+    pub fn connect_datasette(&mut self, datasette: Datasette) {
+        self.memory.datasette = datasette;
+        self.memory.refresh_tape_lines();
+    }
+
+    /// Put a `.tap` image in the tape deck, at its start. The C128 reads the
+    /// C64's tapes.
+    ///
+    /// # Errors
+    ///
+    /// The image is malformed, or for a machine other than the C64.
+    pub fn load_tap_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let tape = parse_tap(bytes).map_err(|reason| reason.to_string())?;
+        if tape.system != TapSystem::C64 {
+            return Err(format!(
+                "expected a C64 or C128 TAP image, found {:?}",
+                tape.system
+            ));
+        }
+        self.memory.datasette.load_tap(tape);
+        Ok(())
+    }
+
+    /// Put in a blank tape that `SAVE` records on.
+    pub fn insert_blank_writable_tape(&mut self) {
+        let video = match self.model {
+            C128Model::Pal => TapVideo::Pal,
+            C128Model::Ntsc => TapVideo::Ntsc,
+        };
+        self.memory
+            .datasette
+            .insert_blank_writable_tape(TapSystem::C64, video);
+    }
+
+    /// The tape `SAVE` has recorded, as a `.tap` image, or `None` without a
+    /// writable tape.
+    ///
+    /// # Errors
+    ///
+    /// A pulse that does not fit the format.
+    pub fn flush_tape_image(&self) -> Result<Option<Vec<u8>>, String> {
+        self.memory
+            .datasette
+            .recorded_tap_image()
+            .map(encode_tap)
+            .transpose()
+            .map_err(|err| format!("cannot write the recorded tape: {err}"))
+    }
+
+    /// Press PLAY on the tape deck, or RECORD and PLAY for a blank tape.
+    pub fn play_tape(&mut self) {
+        self.memory.datasette.play();
+    }
+
+    /// Press STOP on the tape deck. The tape stays where it is.
+    pub fn stop_tape(&mut self) {
+        self.memory.datasette.stop();
+    }
+
     /// Hold the keys that are down on `previous`, the machine this one
     /// replaces at a reset, and leave its control ports as they are. The
     /// KERNAL looks at the 40/80 and Commodore keys as it starts.
     pub fn keep_keys(&mut self, previous: &Self) {
         self.keyboard = previous.keyboard.clone();
         self.extra_keys = previous.extra_keys;
+        self.memory.caps_lock = previous.memory.caps_lock;
         self.mmu.set_80_column_key(previous.mmu.key_80_columns());
         self.port_state.ports = previous.port_state.ports;
         self.refresh_keyboard_scan();
@@ -749,6 +870,7 @@ impl C128 {
         };
         self.vic.tick(&self.memory, phi2_bus);
         self.vdc.tick();
+        self.cia1.flag = !self.memory.datasette.advance_phi2_cycle();
         self.refresh_keyboard_scan();
         self.cia1.tick();
         self.cia2.tick();
@@ -923,6 +1045,9 @@ impl C128 {
             0 => self.memory.port_direction = value,
             1 => self.memory.port_data = value,
             _ => {}
+        }
+        if addr < 2 {
+            self.memory.refresh_tape_lines();
         }
         if self.memory.c64_mode.active() {
             let port = self.memory.port_pins();

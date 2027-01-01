@@ -11,6 +11,8 @@ homepage.workspace = true
 repository.workspace = true
 
 [dependencies]
+emu198x-commodore-datasette = { path = "../emu198x-commodore-datasette", version = "0.1.0" }
+format198x-commodore-c64-tap = "0.3.0"
 emu198x-common-commodore-c64 = { path = "../emu198x-common-commodore-c64", version = "0.57.10" }
 emu198x-common-commodore-iec = { path = "../emu198x-common-commodore-iec", version = "0.53.5" }
 emu198x-mos-6502 = "0.6.1"
