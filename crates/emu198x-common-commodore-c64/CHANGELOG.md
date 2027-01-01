@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.57.6](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-c64-v0.57.5...emu198x-common-commodore-c64-v0.57.6) - 2027-01-01
+
+### Fixed
+
+- move, stretch and recolour C64 sprites on the dot the write lands
+
 ## [0.57.5](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-c64-v0.57.4...emu198x-common-commodore-c64-v0.57.5) - 2026-12-31
 
 ### Fixed
