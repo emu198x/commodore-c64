@@ -1263,6 +1263,12 @@ impl C128 {
             Self::Ntsc(m) => m.load_prg(data),
         }
     }
+    pub fn screen_code(&self, offset: u16) -> u8 {
+        match self {
+            Self::Pal(m) => m.screen_code(offset),
+            Self::Ntsc(m) => m.screen_code(offset),
+        }
+    }
     pub fn screen_text(&self) -> Vec<String> {
         match self {
             Self::Pal(m) => m.screen_text(),
