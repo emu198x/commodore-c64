@@ -17,7 +17,7 @@
 
 use crate::boards::C64;
 use emu198x_common_commodore_c64::timing::C64Timing;
-use emu198x_common_commodore_c64::{C64Config, C64Snapshot, KeyboardMatrix};
+use emu198x_common_commodore_c64::{C64Config, C64Snapshot, ControlPorts, KeyboardMatrix};
 use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
 use emu198x_mos_cia_6526::Cia6526;
@@ -158,6 +158,8 @@ pub trait C64FamilyMachine: Sized + 'static {
     fn load_prg(&mut self, data: &[u8]) -> Result<u16, String>;
     /// The keyboard matrix.
     fn keyboard_mut(&mut self) -> &mut KeyboardMatrix;
+    /// What is plugged into the two control ports.
+    fn control_ports_mut(&mut self) -> &mut ControlPorts;
     /// Apply one host input event.
     fn apply_input_event(&mut self, event: &InputEvent);
     /// The machine's snapshot state.
@@ -495,6 +497,10 @@ impl C64FamilyMachine for C64 {
 
     fn keyboard_mut(&mut self) -> &mut KeyboardMatrix {
         Self::keyboard_mut(self)
+    }
+
+    fn control_ports_mut(&mut self) -> &mut ControlPorts {
+        Self::control_ports_mut(self)
     }
 
     fn apply_input_event(&mut self, event: &InputEvent) {

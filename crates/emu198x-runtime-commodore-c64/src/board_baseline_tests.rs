@@ -103,11 +103,24 @@ where
 /// version may change the version and add to the end. Nothing else may differ
 /// but the mask of sprites halted by their own fetch: the VIC-II now applies a
 /// fetch as the cell it falls in is drawn, a cycle later than it did (#1681).
+///
+/// A C128's POTX and POTY stayed at the SID's power-on `$80` until it had
+/// control ports (#2527). They now read `$FF`, as open lines do on a C64, once
+/// a conversion has finished.
 fn holds(saved: &[u8], old: &[u8]) -> bool {
     if saved[0] < old[0] || saved.len() < old.len() {
         return false;
     }
-    let mut differences = (1..old.len()).filter(|&at| saved[at] != old[at]);
+    let mut differences: Vec<_> = (1..old.len()).filter(|&at| saved[at] != old[at]).collect();
+    if let Some(pots) = differences.windows(2).position(|at| {
+        at[1] == at[0] + 1
+            && at
+                .iter()
+                .all(|&at| matches!((old[at], saved[at]), (0x80, 0xFF) | (0xFF, 0x80)))
+    }) {
+        differences.drain(pots..pots + 2);
+    }
+    let mut differences = differences.into_iter();
     let halt_mask = |byte: u8| byte == 0 || byte.is_power_of_two();
     differences
         .next()

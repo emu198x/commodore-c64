@@ -171,7 +171,7 @@ fn a_save_from_before_c64_mode_loads_in_c128_mode() {
     let counted = runtime.machine().ram(0x0400);
     run_frames(&mut runtime, 1);
     assert_ne!(runtime.machine().ram(0x0400), counted, "it runs on");
-    assert_eq!(runtime.snapshot().expect("save")[0], 29);
+    assert_eq!(runtime.snapshot().expect("save")[0], 30);
 }
 
 /// The keys are held down through a reset, which is how the KERNAL can look at

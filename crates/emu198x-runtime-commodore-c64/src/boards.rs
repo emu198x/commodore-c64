@@ -3,7 +3,7 @@ use emu198x_common_commodore_c64::board::Sid6581;
 use emu198x_common_commodore_c64::machine::SuperCpu;
 use emu198x_common_commodore_c64::*;
 use emu198x_common_commodore_c128::Z80;
-use emu198x_common_commodore_c128::{C64Mode, C128Model, C128Roms, RomError};
+use emu198x_common_commodore_c128::{C64Mode, C128Model, C128Roms, PortState, RomError};
 use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
 use emu198x_mos_cia_6526::Cia6526;
@@ -176,6 +176,14 @@ impl C64 {
             Self::NtscBreadbin(m) => m.freeze_cart_registers(),
             Self::PalC64c(m) => m.freeze_cart_registers(),
             Self::NtscC64c(m) => m.freeze_cart_registers(),
+        }
+    }
+    pub fn control_ports_mut(&mut self) -> &mut ControlPorts {
+        match self {
+            Self::PalBreadbin(m) => m.control_ports_mut(),
+            Self::NtscBreadbin(m) => m.control_ports_mut(),
+            Self::PalC64c(m) => m.control_ports_mut(),
+            Self::NtscC64c(m) => m.control_ports_mut(),
         }
     }
     pub fn set_joystick_control(&mut self, port: u8, name: &str, pressed: bool) -> bool {
@@ -893,6 +901,30 @@ impl C128 {
         match self {
             Self::Pal(m) => m.set_c64_mode(mode),
             Self::Ntsc(m) => m.set_c64_mode(mode),
+        }
+    }
+    pub fn port_state(&self) -> PortState {
+        match self {
+            Self::Pal(m) => m.port_state(),
+            Self::Ntsc(m) => m.port_state(),
+        }
+    }
+    pub fn set_port_state(&mut self, state: Option<PortState>) {
+        match self {
+            Self::Pal(m) => m.set_port_state(state),
+            Self::Ntsc(m) => m.set_port_state(state),
+        }
+    }
+    pub fn control_ports_mut(&mut self) -> &mut ControlPorts {
+        match self {
+            Self::Pal(m) => m.control_ports_mut(),
+            Self::Ntsc(m) => m.control_ports_mut(),
+        }
+    }
+    pub fn set_restore(&mut self, down: bool) {
+        match self {
+            Self::Pal(m) => m.set_restore(down),
+            Self::Ntsc(m) => m.set_restore(down),
         }
     }
     pub fn restore_snapshot_state(
