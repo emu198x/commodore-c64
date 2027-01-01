@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.61.2](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.61.1...emu198x-runtime-commodore-c64-v0.61.2) - 2027-01-01
+
+### Fixed
+
+- *(c128)* power on with a RAM pattern, not blank memory
+
 ## [0.61.1](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.61.0...emu198x-runtime-commodore-c64-v0.61.1) - 2027-01-01
 
 ### Added

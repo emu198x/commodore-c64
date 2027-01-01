@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.57.13](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-c64-v0.57.12...emu198x-common-commodore-c64-v0.57.13) - 2027-01-01
+
+### Added
+
+- *(c64)* share the power-on RAM pattern
+
 ## [0.57.12](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-c64-v0.57.11...emu198x-common-commodore-c64-v0.57.12) - 2027-01-01
 
 ### Added
