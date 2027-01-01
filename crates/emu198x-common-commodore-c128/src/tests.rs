@@ -258,3 +258,13 @@ fn only_cycles_that_can_reach_the_serial_bus_need_the_drives() {
     }
     assert!(!before, "and not before that");
 }
+
+#[test]
+fn port_pins_without_a_pull_up_read_low_as_inputs() {
+    let mut c128 = machine(&handover_roms());
+    assert_eq!(c128.peek(1), 0x57, "all inputs at power-on");
+    // As both KERNALs set it up. Only CAPS LOCK is an input with a pull-up.
+    c128.memory.port_direction = 0x2F;
+    c128.memory.port_data = 0x37;
+    assert_eq!(c128.peek(1), 0x77);
+}
