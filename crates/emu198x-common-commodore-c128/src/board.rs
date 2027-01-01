@@ -99,6 +99,14 @@ impl<B: Board> C128Core<B> {
     pub fn set_extra_key(&mut self, line: u8, column: u8, pressed: bool) {
         self.inner.set_extra_key(line, column, pressed)
     }
+    /// Forward the `C128::first_half` operation.
+    pub fn first_half(&self) -> Option<u8> {
+        self.inner.first_half()
+    }
+    /// Forward the `C128::set_first_half` operation.
+    pub fn set_first_half(&mut self, byte: Option<u8>) {
+        self.inner.set_first_half(byte)
+    }
     /// Forward the `C128::datasette` operation.
     pub fn datasette(&self) -> &Datasette {
         self.inner.datasette()

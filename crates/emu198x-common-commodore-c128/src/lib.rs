@@ -25,8 +25,13 @@
 //! (`function_rom`).
 //!
 //! The reference is VICE (`src/c128`, `src/vdc`), with the Commodore
-//! C-128/C128D Service Manual (1987) for C64 mode. Not modelled yet: 2 MHz
-//! mode (`$D030` bit 0 is held but the 8502 stays at 1 MHz) and fast serial.
+//! C-128/C128D Service Manual (1987) for C64 mode and the 2 MHz clock. Not
+//! modelled yet: fast serial.
+//!
+//! `$D030` bit 0 runs the 8502 at 2 MHz, in both modes. It then has the bus in
+//! both halves of each phi2 cycle and the VIC no longer stops it, but memory
+//! refresh and accesses to the I/O chips hold it to 1 MHz. See
+//! [`C128::tick_first_half`].
 
 mod c64_mode;
 mod function_rom;
@@ -259,6 +264,36 @@ impl VicMemory for Memory {
     }
 }
 
+/// What the VIC reads while the 8502 runs at 2 MHz and has the bus: the byte the
+/// 8502 is moving, whatever address the VIC asks for. This is the garbled
+/// picture that BASIC's `FAST` hides by blanking the screen.
+///
+/// The sources describe the picture but not where each byte of it comes from.
+/// Every access in a cycle sees the first half's byte here, and a colour is its
+/// low four bits.
+struct FastBus<'a> {
+    memory: &'a Memory,
+    byte: u8,
+}
+
+impl VicMemory for FastBus<'_> {
+    fn read_vram(&self, _addr: u16) -> u8 {
+        self.byte
+    }
+
+    fn is_character_rom(&self, addr: u16) -> bool {
+        self.memory.is_character_rom(addr)
+    }
+
+    fn read_colour(&self, _offset: u16) -> u8 {
+        self.byte & 0x0F
+    }
+}
+
+/// The cycles of a raster line in which the VIC refreshes the RAM, in the first
+/// half of each.
+const REFRESH_CYCLES: std::ops::RangeInclusive<u8> = 11..=15;
+
 /// A Commodore 128.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct C128 {
@@ -288,6 +323,10 @@ pub struct C128 {
     /// RESTORE is pulling the NMI line. It follows the key at [`RESTORE_LINE`].
     #[serde(skip)]
     restore_nmi: bool,
+    /// The byte the 8502 moved in the first half of a cycle whose second half is
+    /// still to come. Left out in the same way. See [`C128::first_half`].
+    #[serde(skip)]
+    first_half: Option<u8>,
 }
 
 /// The control ports, and the paddle conversion the SID has in progress.
@@ -363,6 +402,7 @@ impl C128 {
             port_state: PortState::default(),
             restore_key: false,
             restore_nmi: false,
+            first_half: None,
         };
         machine.refresh_keyboard_scan();
         machine.refresh_vic_bank();
@@ -373,6 +413,19 @@ impl C128 {
     /// Put back what a snapshot cannot carry: the Z80's microcode position.
     pub fn finish_restore(&mut self) {
         self.z80.rehydrate_walker_sequence();
+    }
+
+    /// The byte the 8502 moved in the first half of a 2 MHz cycle, if
+    /// [`Self::step_instruction`] stopped there. A serialised machine does not
+    /// include this, so a save has to carry it as well.
+    #[must_use]
+    pub const fn first_half(&self) -> Option<u8> {
+        self.first_half
+    }
+
+    /// Put back a saved [`Self::first_half`].
+    pub const fn set_first_half(&mut self, byte: Option<u8>) {
+        self.first_half = byte;
     }
 
     /// The machine's C64 mode: its ROMs, and whether it is in it. A serialised
@@ -583,14 +636,17 @@ impl C128 {
     /// Run until the 8502 has finished one whole instruction, and return the
     /// phi2 cycles that took. While the Z80 has the bus the 8502 does not
     /// move, so the step gives up after 1024 cycles rather than wait.
+    ///
+    /// At 2 MHz an instruction can end half-way through a cycle. The step stops
+    /// there, and the next [`Self::tick`] runs the other half.
     pub fn step_instruction(&mut self) -> u64 {
         let start = self.phi2_cycles;
         let cap = start + 1024;
         while self.cpu.instruction_complete() && self.phi2_cycles < cap {
-            self.tick();
+            self.half_tick();
         }
         while !self.cpu.instruction_complete() && self.phi2_cycles < cap {
-            self.tick();
+            self.half_tick();
         }
         self.phi2_cycles - start
     }
@@ -857,9 +913,58 @@ impl C128 {
         self.phi2_cycles - start
     }
 
-    /// One phi2 cycle. Returns `true` when it finished a frame.
+    /// The 8502's extra access at 2 MHz, in the first half of the cycle, if it
+    /// gets one.
+    ///
+    /// It gets none while the VIC refreshes the RAM. Nor does it when it is at an
+    /// I/O chip, all of which run at 1 MHz: the VIC stretches its clock, and the
+    /// access is made in the second half (Commodore C-128/C128D Service Manual,
+    /// 1987, "Clock Stretching" and "2 MHz Operation").
+    fn tick_first_half(&mut self) {
+        if self.first_half.is_some()
+            || !self.vic.fast_mode()
+            || !self.mmu.cpu_8502()
+            || REFRESH_CYCLES.contains(&self.vic.raster_cycle())
+        {
+            return;
+        }
+        let addr = self.cpu.addr;
+        if addr > 1 && matches!(self.target_8502(addr), Target::Io) {
+            return;
+        }
+        self.cpu.rdy = true;
+        self.first_half = Some(self.access_8502());
+        self.cpu.tick();
+    }
+
+    /// Make the access the 8502 has on its pins, and return its byte.
+    fn access_8502(&mut self) -> u8 {
+        if self.cpu.rw {
+            self.cpu.data_in = self.read_8502(self.cpu.addr);
+            self.cpu.data_in
+        } else {
+            self.write_8502(self.cpu.addr, self.cpu.data);
+            self.cpu.data
+        }
+    }
+
+    /// Run until the 8502 may have reached an instruction boundary: half a cycle
+    /// at 2 MHz, or a whole one.
+    fn half_tick(&mut self) {
+        let waiting = self.first_half.is_some();
+        self.tick_first_half();
+        if waiting || self.first_half.is_none() {
+            self.tick();
+        }
+    }
+
+    /// One phi2 cycle, or the rest of one that [`Self::step_instruction`] left
+    /// half-way. Returns `true` when it finished a frame.
     pub fn tick(&mut self) -> bool {
         self.phi2_cycles += 1;
+        let fast = self.vic.fast_mode() && self.mmu.cpu_8502();
+        self.tick_first_half();
+        let first_half = self.first_half.take();
         self.memory.vic_ram_bank = self.mmu.vic_bank();
         let phi2_bus = VicPhi2Bus {
             cpu_data: if self.cpu.rw {
@@ -868,7 +973,15 @@ impl C128 {
                 self.cpu.data
             },
         };
-        self.vic.tick(&self.memory, phi2_bus);
+        if fast && !REFRESH_CYCLES.contains(&self.vic.raster_cycle()) {
+            let bus = FastBus {
+                memory: &self.memory,
+                byte: first_half.unwrap_or(phi2_bus.cpu_data),
+            };
+            self.vic.tick(&bus, phi2_bus);
+        } else {
+            self.vic.tick(&self.memory, phi2_bus);
+        }
         self.vdc.tick();
         self.cia1.flag = !self.memory.datasette.advance_phi2_cycle();
         self.refresh_keyboard_scan();
@@ -895,13 +1008,9 @@ impl C128 {
                     .c128_cartridge
                     .as_ref()
                     .is_some_and(C128Cartridge::nmi);
-            self.cpu.rdy = !self.vic.ba_low || !self.cpu.rw;
+            self.cpu.rdy = fast || !self.vic.ba_low || !self.cpu.rw;
             if self.cpu.rdy {
-                if self.cpu.rw {
-                    self.cpu.data_in = self.read_8502(self.cpu.addr);
-                } else {
-                    self.write_8502(self.cpu.addr, self.cpu.data);
-                }
+                self.access_8502();
                 self.cpu.tick();
             }
         } else if !self.vic.ba_low {
@@ -950,8 +1059,9 @@ impl C128 {
     #[must_use]
     pub fn needs_serial_bus(&self) -> bool {
         // The Z80 can reach a new address within the cycle, and has the bus
-        // only while the machine starts up.
+        // only while the machine starts up. So can the 8502 at 2 MHz.
         !self.mmu.cpu_8502()
+            || self.vic.fast_mode()
             || (0xDD00..=0xDDFF).contains(&self.cpu.addr)
             || (self.vic.raster_line() + 1 == self.vic.model().lines_per_frame()
                 && self.vic.raster_cycle() + 1 == self.vic.model().cycles_per_line())
