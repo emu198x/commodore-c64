@@ -44,8 +44,10 @@ pub(crate) enum Target {
     CharRom(u16),
     /// The Z80 BIOS at `$0000-$0FFF`: the KERNAL ROM's second 4 KB.
     Z80Bios(u16),
-    /// A function ROM socket, empty on a stock C128.
-    FunctionRom,
+    /// The function ROM socket inside the C128, empty on a stock one.
+    InternalFunctionRom,
+    /// The cartridge port in C128 mode, by the address it is given.
+    ExternalFunctionRom(u16),
     /// The I/O chips at `$D000-$DFFF`.
     Io,
     /// Colour RAM, as the Z80 sees it at `$1000-$13FF`.
@@ -195,7 +197,8 @@ impl Mmu {
             0x4000..=0x7FFF if cr & 0x02 == 0 => Target::Basic(addr - 0x4000),
             0x8000..=0xBFFF => match (cr >> 2) & 0x03 {
                 0 => Target::Basic(addr - 0x4000),
-                1 | 2 => Target::FunctionRom,
+                1 => Target::InternalFunctionRom,
+                2 => Target::ExternalFunctionRom(addr),
                 _ => Target::Ram(self.ram_address(addr)),
             },
             0xD000..=0xDFFF if cr & 0x01 == 0 => Target::Io,
@@ -205,7 +208,8 @@ impl Mmu {
                     0xD000..=0xDFFF => Target::CharRom(addr - 0xD000),
                     _ => Target::Kernal(addr - 0xE000),
                 },
-                1 | 2 => Target::FunctionRom,
+                1 => Target::InternalFunctionRom,
+                2 => Target::ExternalFunctionRom(addr),
                 _ => Target::Ram(self.ram_address(addr)),
             },
             _ => Target::Ram(self.ram_address(addr)),
@@ -331,8 +335,24 @@ mod tests {
         assert_eq!(mmu.target_8502(0xD800), Target::CharRom(0x800));
         mmu.write(0, 0x7F); // all RAM, bank 1
         assert_eq!(mmu.target_8502(0x2000), Target::Ram(0x1_2000));
+    }
+
+    #[test]
+    fn cr_maps_each_function_rom_in_either_area() {
+        let mut mmu = Mmu::new();
         mmu.write(0, 0x04);
-        assert_eq!(mmu.target_8502(0x8000), Target::FunctionRom);
+        assert_eq!(mmu.target_8502(0x8000), Target::InternalFunctionRom);
+        assert_eq!(mmu.target_8502(0xC000), Target::Editor(0));
+        mmu.write(0, 0x08);
+        assert_eq!(mmu.target_8502(0xBFFF), Target::ExternalFunctionRom(0xBFFF));
+        mmu.write(0, 0x10);
+        assert_eq!(mmu.target_8502(0xC000), Target::InternalFunctionRom);
+        mmu.write(0, 0x20);
+        assert_eq!(mmu.target_8502(0xFFFF), Target::ExternalFunctionRom(0xFFFF));
+        assert_eq!(mmu.target_8502(0xD000), Target::Io);
+        assert_eq!(mmu.target_8502(0xFF00), Target::MmuMirror(0));
+        mmu.write(0, 0x21);
+        assert_eq!(mmu.target_8502(0xD000), Target::ExternalFunctionRom(0xD000));
     }
 
     #[test]

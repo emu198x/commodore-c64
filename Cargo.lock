@@ -259,6 +259,7 @@ dependencies = [
  "emu198x-mos-sid-6581",
  "emu198x-mos-vic-ii",
  "emu198x-zilog-z80",
+ "format198x-commodore-c64-crt",
  "postcard",
  "serde",
  "serde-big-array",
@@ -598,9 +599,9 @@ checksum = "e24dd5eca584e085c2122a1f1b637e51711cf50f8a04343cb7627b4b1929e2ea"
 
 [[package]]
 name = "format198x-commodore-c64-crt"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0d9bd397ecb1c4f0ba52ba7a667f4e32ef0e8356036c76f39e82146ec094c55f"
+checksum = "5a5b91f56786c624448f6a8e7e80372391ebfc4b7d92cef940ec28babad87396"
 
 [[package]]
 name = "format198x-commodore-c64-d64"

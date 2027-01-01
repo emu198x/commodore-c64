@@ -71,6 +71,26 @@ impl<B: Board> C128Core<B> {
     pub fn set_cartridge_state(&mut self, state: CartridgePortState) -> Result<(), String> {
         self.inner.set_cartridge_state(state)
     }
+    /// Forward the `C128::c128_cartridge` operation.
+    pub fn c128_cartridge(&self) -> Option<&C128Cartridge> {
+        self.inner.c128_cartridge()
+    }
+    /// Forward the `C128::set_c128_cartridge` operation.
+    pub fn set_c128_cartridge(&mut self, cartridge: Option<C128Cartridge>) {
+        self.inner.set_c128_cartridge(cartridge)
+    }
+    /// Forward the `C128::insert_cartridge` operation.
+    pub fn insert_cartridge(&mut self, image: &[u8]) -> Result<(), String> {
+        self.inner.insert_cartridge(image)
+    }
+    /// Forward the `C128::remove_cartridge` operation.
+    pub fn remove_cartridge(&mut self) {
+        self.inner.remove_cartridge()
+    }
+    /// Forward the `C128::press_freeze` operation.
+    pub fn press_freeze(&mut self) -> bool {
+        self.inner.press_freeze()
+    }
     /// Forward the `C128::cartridge_port_mut` operation.
     pub fn cartridge_port_mut(&mut self) -> &mut CartridgePort {
         self.inner.cartridge_port_mut()
