@@ -21,7 +21,7 @@ use emu198x_common_commodore_iec_drive::{BoardState, IecDriveBoard};
 use emu198x_mos_6502::{M6502, registers::FLAG_V};
 use emu198x_mos_via_6522::Via6522;
 use format198x_commodore_c64_d64::{
-    D64FileType, D64ParseError, parse_directory, sectors_in_track, write_sector,
+    D64Directory, D64FileType, D64ParseError, parse_directory, sectors_in_track, write_sector,
 };
 use format198x_commodore_c64_g64::G64ParseError;
 use serde::{Deserialize, Serialize};
@@ -308,7 +308,9 @@ impl Drive1541 {
     ///
     /// # Errors
     ///
-    /// Returns an error if the `D64` image is malformed.
+    /// Returns an error if the image isn't a size a `D64` can be. Its directory
+    /// needn't be readable: a CP/M disk or a protected game has none, and is
+    /// loaded with an empty listing.
     pub fn load_d64_bytes(&mut self, bytes: &[u8]) -> Result<(), Drive1541MediaError> {
         self.load_d64_bytes_writable(bytes, false)
     }
@@ -322,14 +324,20 @@ impl Drive1541 {
     ///
     /// # Errors
     ///
-    /// Returns an error if the `D64` image is malformed.
+    /// Returns an error if the image isn't a size a `D64` can be. Its directory
+    /// needn't be readable: a CP/M disk or a protected game has none, and is
+    /// loaded with an empty listing.
     pub fn load_d64_bytes_writable(
         &mut self,
         bytes: &[u8],
         writable: bool,
     ) -> Result<(), Drive1541MediaError> {
-        let directory = parse_directory(bytes)?;
         self.engine.set_surface(GcrSurface::from_d64(bytes)?);
+        let directory = parse_directory(bytes).unwrap_or_else(|_| D64Directory {
+            disk_name: String::new(),
+            disk_id: String::new(),
+            entries: Vec::new(),
+        });
         self.disk = Some(Drive1541Disk {
             image_bytes: bytes.to_vec(),
             disk_name: directory.disk_name,
@@ -1612,6 +1620,22 @@ mod tests {
             !machine.byte_ready_active(),
             "PCR bit 1 disables byte-ready even when CA2 output state is high"
         );
+    }
+
+    /// Track 18 of a CP/M disk holds files, not CBM DOS's directory.
+    #[test]
+    fn a_disk_without_a_directory_loads_with_an_empty_listing() {
+        let mut image = vec![0; 174_848];
+        image[0x1_6600] = 200; // 18/1: the next directory sector's track
+        let mut drive = Drive1541::new(Drive1541Config {
+            dos_rom: &make_rom(&[], 0xC000),
+        })
+        .expect("drive");
+        drive.load_d64_bytes_writable(&image, true).expect("loads");
+        assert!(drive.disk().expect("a disk").directory_entries().is_empty());
+        assert_eq!(drive.flush_image(), Some(image.clone()));
+        assert!(drive.load_d64_bytes(&image[1..]).is_err(), "a wrong size");
+        assert!(drive.disk().is_some(), "the disk in the drive stays");
     }
 
     #[test]
