@@ -125,13 +125,13 @@ fn a_1351_moves_and_stays_plugged_in_through_a_reset_and_a_save() {
     assert_eq!(seen(&mut runtime, &[]), [0xBF, 0xFF, 0xFF, 0xFF]);
 }
 
-/// Version 29 is version 34 without the ports and all that follows them.
+/// Version 29 is version 35 without the ports and all that follows them.
 #[test]
 fn a_save_from_before_the_ports_has_nothing_plugged_in() {
     let mut runtime = stub_runtime();
     seen(&mut runtime, &[button(2, "up", true)]);
     let mut saved = runtime.snapshot().expect("save");
-    assert_eq!(saved[0], 34);
+    assert_eq!(saved[0], 35);
     let machine = runtime.machine();
     let ports = postcard::to_allocvec(&(
         machine.port_state(),
@@ -140,6 +140,7 @@ fn a_save_from_before_the_ports_has_nothing_plugged_in() {
         machine.internal_rom(),
         machine.datasette(),
         machine.caps_lock(),
+        machine.first_half(),
     ))
     .expect("ports");
     assert!(saved.ends_with(&ports));

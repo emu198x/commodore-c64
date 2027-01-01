@@ -273,12 +273,13 @@ impl C64FamilyMachine for C128 {
     }
 
     /// The machine's C64 mode, its control ports, its cartridge port, the C128
-    /// cartridge in that port, the ROM in its internal socket, then its tape deck
-    /// and whether CAPS LOCK is down. Saves before version 34 have an empty deck
-    /// and the key up, those before version 33 have no internal ROM, those before version 32 no C128
-    /// cartridge, those before version 31 no cartridge port, those before version 30
-    /// no control ports and those before version 29 no C64 mode either, though
-    /// from version 28 they have the extras, left empty.
+    /// cartridge in that port, the ROM in its internal socket, its tape deck,
+    /// whether CAPS LOCK is down, then the half of a 2 MHz cycle it has run.
+    ///
+    /// Each was added at the end by a later version, and a save from before it
+    /// has none: version 35 the half cycle, 34 the tape deck and CAPS LOCK, 33
+    /// the internal ROM, 32 the C128 cartridge, 31 the cartridge port, 30 the
+    /// control ports and 29 C64 mode. Version 28 has the extras, left empty.
     fn snapshot_extras(&self) -> Option<Vec<u8>> {
         let extras = (
             self.c64_mode(),
@@ -288,12 +289,13 @@ impl C64FamilyMachine for C128 {
             self.internal_rom(),
             self.datasette(),
             self.caps_lock(),
+            self.first_half(),
         );
         Some(postcard::to_allocvec(&extras).expect("they always encode"))
     }
 
     fn extras_version() -> u32 {
-        crate::snapshot::C128_TAPE_VERSION
+        crate::snapshot::C128_FAST_VERSION
     }
 
     fn restore_snapshot_with_extras(
@@ -324,8 +326,12 @@ impl C64FamilyMachine for C128 {
             [] => (None, rest),
             _ => postcard::take_from_bytes(rest).map_err(|reason| reason.to_string())?,
         };
-        let (datasette, caps_lock) = match rest {
-            [] => (Datasette::new(), false),
+        let ((datasette, caps_lock), rest) = match rest {
+            [] => ((Datasette::new(), false), rest),
+            _ => postcard::take_from_bytes(rest).map_err(|reason| reason.to_string())?,
+        };
+        let first_half = match rest {
+            [] => None,
             _ => postcard::from_bytes(rest).map_err(|reason| reason.to_string())?,
         };
         if let Some(rom) = &internal_rom {
@@ -343,6 +349,7 @@ impl C64FamilyMachine for C128 {
         restored.set_internal_rom(internal_rom);
         restored.connect_datasette(datasette);
         restored.set_caps_lock(caps_lock);
+        restored.set_first_half(first_half);
         *self = restored;
         Ok(())
     }
