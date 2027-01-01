@@ -452,9 +452,9 @@ dependencies = [
 
 [[package]]
 name = "emu198x-mos-vic-ii"
-version = "0.1.2"
+version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "547e064026a5f440b39a335ba8bb3376ef74a85fbdc8ed4ebadd9b75b3461f9f"
+checksum = "af312e26f6963d36a4db0e7fd4389c88ba026e2ab63510c578e4679c128ff5e4"
 dependencies = [
  "serde",
  "serde-big-array",
