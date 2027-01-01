@@ -116,7 +116,7 @@ impl IecDrive {
         }
     }
 
-    /// The drive CPU clock in Hz (the 1581 runs at 2 MHz; the others at 1 MHz).
+    /// The clock in Hz that [`Self::cycles`] counts.
     #[must_use]
     pub(crate) const fn cpu_hz(&self) -> u64 {
         match self {
@@ -126,7 +126,8 @@ impl IecDrive {
         }
     }
 
-    /// The drive CPU cycle count, used by the interleave scheduler.
+    /// The drive's clock count, used by the interleave scheduler. It is the
+    /// CPU's cycles, except that a 1571 at 1 MHz takes two clocks for each.
     #[must_use]
     pub(crate) fn cycles(&self) -> u64 {
         match self {
@@ -145,14 +146,14 @@ impl IecDrive {
         }
     }
 
-    /// Advances the drive one CPU cycle against the shared IEC bus.
+    /// Advances the drive one clock against the shared IEC bus.
     pub(crate) fn tick_with_iec_bus(&mut self, bus: &mut IecBus) {
         match self {
             Self::C1541(d) => {
                 d.tick_with_iec_bus(bus);
             }
             Self::C1571(d) => {
-                d.tick_with_iec_bus(bus);
+                d.clock_with_iec_bus(bus);
             }
             Self::C1581(d) => {
                 d.tick_with_iec_bus(bus);
@@ -160,7 +161,7 @@ impl IecDrive {
         }
     }
 
-    /// Advances the drive up to `cycles` CPU cycles, stopping short of one that
+    /// Advances the drive up to `cycles` clocks, stopping short of one that
     /// accesses the serial port, and returns how many it ran.
     pub(crate) fn run_to_serial_port(&mut self, cycles: u64, bus: &mut IecBus) -> u64 {
         match self {
@@ -177,6 +178,27 @@ impl IecDrive {
             Self::C1541(d) => d.sync_iec_bus(bus),
             Self::C1571(d) => d.sync_iec_bus(bus),
             Self::C1581(d) => d.sync_iec_bus(bus),
+        }
+    }
+
+    /// For a drive on the fast serial lines, whether it is set to send on them:
+    /// its buffers point outwards or its CIA's serial port is an output.
+    #[must_use]
+    pub(crate) fn fast_serial(&self) -> Option<bool> {
+        let (out, cia) = match self {
+            Self::C1541(_) => return None,
+            Self::C1571(d) => (d.fast_serial_out(), d.cia()),
+            Self::C1581(d) => (d.fast_serial_out(), d.cia()),
+        };
+        Some(out || cia.cra() & 0x40 != 0)
+    }
+
+    /// Drives the fast serial lines, which a saved bus does not hold.
+    pub(crate) fn drive_fast_lines(&self, bus: &mut IecBus) {
+        match self {
+            Self::C1541(_) => {}
+            Self::C1571(d) => d.drive_fast_lines(bus),
+            Self::C1581(d) => d.drive_fast_lines(bus),
         }
     }
 
@@ -289,6 +311,21 @@ impl IecDrive {
         match self {
             Self::C1581(d) => Some(d),
             _ => None,
+        }
+    }
+}
+
+impl IecDriveSnapshot {
+    /// Whether it is a 1571.
+    pub(crate) const fn is_1571(&self) -> bool {
+        matches!(self, Self::C1571(_))
+    }
+
+    /// Counts a 1571's time as it does now, in 2 MHz clocks.
+    pub(crate) fn with_2mhz_clocks(self) -> Self {
+        match self {
+            Self::C1571(snapshot) => Self::C1571(Box::new(snapshot.with_2mhz_clocks())),
+            other => other,
         }
     }
 }

@@ -243,6 +243,51 @@ fn disk() -> Vec<u8> {
     .expect("a D64")
 }
 
+/// A disk of the kind `drive` takes, holding [`program`] `ALPHA` with `lines`
+/// lines.
+fn disk_for(drive: DriveKind, lines: u8) -> Vec<u8> {
+    let file = program("ALPHA", lines);
+    if drive != DriveKind::C1581 {
+        return master("C128 GAMES", "8X", &[file]).expect("a D64");
+    }
+    // Commodore 1581 User's Guide (1987), appendix C. Track 40 holds the header
+    // on sector 0 and the directory from sector 3. The file fills track 1, and
+    // then the next ones.
+    const SECTOR: usize = 256;
+    let at = |track: usize, sector: usize| ((track - 1) * 40 + sector) * SECTOR;
+    let mut disk = vec![0; 819_200];
+    let header = at(40, 0);
+    disk[header..header + 3].copy_from_slice(&[40, 3, b'D']);
+    disk[header + 4..header + 0x1D].fill(0xA0);
+    disk[header + 4..header + 14].copy_from_slice(b"C128 GAMES");
+    disk[header + 0x16..header + 0x18].copy_from_slice(b"8X");
+    disk[header + 0x19..header + 0x1B].copy_from_slice(b"3D");
+    for (sector, link) in [(1, [40, 2]), (2, [0, 255])] {
+        let map = at(40, sector);
+        disk[map..map + 2].copy_from_slice(&link);
+        disk[map + 2..map + 7].copy_from_slice(&[b'D', !b'D', b'8', b'X', 0xC0]);
+    }
+    let blocks: Vec<_> = file.data.chunks(SECTOR - 2).collect();
+    let entry = at(40, 3);
+    disk[entry + 1] = 255;
+    disk[entry + 2..entry + 5].copy_from_slice(&[0x82, 1, 0]);
+    disk[entry + 5..entry + 21].fill(0xA0);
+    disk[entry + 5..entry + 10].copy_from_slice(b"ALPHA");
+    disk[entry + 30] = u8::try_from(blocks.len()).expect("a short file");
+    for (index, block) in blocks.iter().enumerate() {
+        let start = at(1, index);
+        let next = index + 1;
+        let link = if next == blocks.len() {
+            [0, block.len() + 1]
+        } else {
+            [1 + next / 40, next % 40]
+        };
+        disk[start..start + 2].copy_from_slice(&link.map(|byte| byte as u8));
+        disk[start + 2..start + 2 + block.len()].copy_from_slice(block);
+    }
+    disk
+}
+
 /// The example boot sector from the Commodore 128 Programmer's Reference Guide
 /// (Bantam, 1986), pages 446-447: it names itself, loads nothing, and gives
 /// BASIC a statement to run.
@@ -385,20 +430,99 @@ fn a_disk_with_a_boot_sector_starts_by_itself() {
     }
 }
 
+/// The 1571 and 1581 send whole bytes over the fast serial lines, and the 1541
+/// takes its time over each bit.
+#[test]
+#[ignore = "FIXTURE: requires the C128 ROMs plus the 1541, 1571 and 1581 DOS ROMs"]
+fn a_1571_and_a_1581_load_several_times_as_fast_as_a_1541() {
+    const LONG: u8 = 150;
+    for model in C128Model::ALL {
+        let frames = [DriveKind::C1541, DriveKind::C1571, DriveKind::C1581].map(|drive| {
+            let case = Case {
+                model,
+                drive,
+                eighty_column: false,
+            };
+            let mut session = case.session(&disk_for(drive, LONG));
+            case.wait_for(&mut session, 400, &["READY."]);
+            case.command(&mut session, "DLOAD\"ALPHA\"");
+            let mut frames = 0;
+            while !case
+                .screen(&session)
+                .ends_with(&["LOADING".into(), "READY.".into()])
+            {
+                assert!(frames < 2_500, "{case:?}: still loading");
+                session.run_frames(1).expect("frame");
+                frames += 1;
+            }
+            case.command(&mut session, "RUN");
+            case.wait_for(&mut session, 400, &["THIS IS ALPHA", "7500", "READY."]);
+            frames
+        });
+        println!("{model:?}: {frames:?} frames for a 1541, 1571 and 1581");
+        assert!(frames[1] * 4 < frames[0], "1571: {frames:?}");
+        assert!(frames[2] * 4 < frames[0], "1581: {frames:?}");
+    }
+}
+
+/// A 1571 at 2 MHz formats both sides, so a single-sided image has to grow.
+#[test]
+#[ignore = "FIXTURE: requires the C128 ROMs plus the 1541, 1571 and 1581 DOS ROMs"]
+fn a_1571_formats_both_sides_of_a_disk_from_a_d64() {
+    let case = Case {
+        model: C128Model::C128Pal,
+        drive: DriveKind::C1571,
+        eighty_column: false,
+    };
+    let mut session = case.session(&disk());
+    let d64 = disk();
+    let mut media = MediaSet::new();
+    media.push(MediaImage::new("drive-8", MediaKind::Disk, &d64).writable(true));
+    session.machine_mut().load_media(&media).expect("insert");
+    case.wait_for(&mut session, 400, &["READY."]);
+    case.command(
+        &mut session,
+        "OPEN1,8,15,\"N0:BOTH SIDES,2S\":CLOSE1:PRINT\"DONE\"",
+    );
+    case.wait_for(&mut session, 3_000, &["DONE", "READY."]);
+    case.command(&mut session, "10 PRINT\"KEPT\"");
+    case.command(&mut session, "DSAVE\"NEW\"");
+    case.wait_for(&mut session, 600, &["SAVING 0:NEW", "READY."]);
+    case.command(&mut session, "PRINT DS$");
+    case.wait_for(&mut session, 200, &["00, OK,00,00", "READY."]);
+    session.run_frames(100).expect("the drive settles");
+    let image = session.machine().flush_drive_image(8).expect("an image");
+    assert_eq!(image.len(), 349_696, "a D71");
+
+    let mut session = case.session(&image);
+    case.wait_for(&mut session, 400, &["READY."]);
+    case.command(&mut session, "DIRECTORY");
+    case.wait_for(&mut session, 400, &["1327 BLOCKS FREE.", "READY."]);
+    case.command(&mut session, "DLOAD\"NEW\"");
+    case.wait_for(&mut session, 400, &["LOADING", "READY."]);
+    case.command(&mut session, "RUN");
+    case.wait_for(&mut session, 200, &["KEPT", "READY."]);
+}
+
 /// The drives fall behind while the C128 leaves the serial bus alone, then
 /// catch up. Nothing may come out differently from running them side by side.
 #[test]
 #[ignore = "FIXTURE: requires the C128 ROMs plus the 1541, 1571 and 1581 DOS ROMs"]
 fn a_load_goes_the_same_way_when_the_drive_never_falls_behind() {
-    let case = Case {
-        model: C128Model::C128Pal,
-        drive: DriveKind::C1541,
-        eighty_column: false,
-    };
-    let mut session = case.session(&disk());
+    for drive in [DriveKind::C1541, DriveKind::C1571, DriveKind::C1581] {
+        loads_the_same_side_by_side(Case {
+            model: C128Model::C128Pal,
+            drive,
+            eighty_column: false,
+        });
+    }
+}
+
+fn loads_the_same_side_by_side(case: Case) {
+    let mut session = case.session(&disk_for(case.drive, 150));
     case.wait_for(&mut session, 400, &["READY."]);
     case.command(&mut session, "DLOAD\"ALPHA\"");
-    session.run_frames(150).expect("into the load");
+    case.wait_for(&mut session, 400, &["LOADING"]);
     let saved = session.machine().snapshot().expect("save");
     let mut stepped = C128Runtime::from_firmware(case.model, &real_firmware()).expect("firmware");
     stepped.restore(&saved).expect("restore");

@@ -1281,6 +1281,12 @@ impl C128 {
             Self::Ntsc(m) => m.needs_serial_bus(),
         }
     }
+    pub fn hears_fast_serial(&self) -> bool {
+        match self {
+            Self::Pal(m) => m.hears_fast_serial(),
+            Self::Ntsc(m) => m.hears_fast_serial(),
+        }
+    }
     pub fn sync_iec_bus(&mut self, bus: &mut IecBus) {
         match self {
             Self::Pal(m) => m.sync_iec_bus(bus),

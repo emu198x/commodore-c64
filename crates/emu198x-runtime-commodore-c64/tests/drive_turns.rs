@@ -91,9 +91,12 @@ fn check(seed: u64, layout: [Option<DriveKind>; 4]) {
         &[0xDD00, 0xDD00, 0xDD00, 0xDD02, 0xD020],
     );
     let via = [0x78, 0xA9, 0x1A, 0x8D, 0x02, 0x18];
+    // The 1571 also has its clock and fast serial buffers on $1801, and a CIA at
+    // $4000. On a 1541 those are mirrors of the VIAs, or nothing.
     let via_ports = [0x1800, 0x1800, 0x1800, 0x1802, 0x1C00];
+    let fast_ports = [0x1800, 0x1800, 0x1801, 0x1803, 0x400C, 0x400D, 0x400E];
     let cia = [0x78, 0xA9, 0x1A, 0x8D, 0x03, 0x40];
-    let cia_ports = [0x4001, 0x4001, 0x4001, 0x4003, 0x4000];
+    let cia_ports = [0x4001, 0x4001, 0x4001, 0x4003, 0x4000, 0x400C, 0x400E];
     let mut firmware = FirmwareSet::new();
     for (id, rom) in [
         ("commodore-c64-kernal-rom", kernal),
@@ -105,7 +108,7 @@ fn check(seed: u64, layout: [Option<DriveKind>; 4]) {
         ),
         (
             "commodore-1571-dos-rom",
-            program(&mut random, BIG_DOS_ROM_SIZE, &via, &via_ports),
+            program(&mut random, BIG_DOS_ROM_SIZE, &via, &fast_ports),
         ),
         (
             "commodore-1581-dos-rom",

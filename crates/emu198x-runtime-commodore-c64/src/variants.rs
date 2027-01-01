@@ -219,6 +219,11 @@ pub trait C64FamilyMachine: Sized + 'static {
     fn needs_serial_bus(&self) -> bool {
         true
     }
+    /// Whether the machine has a fast serial port that is listening, and would
+    /// miss what a drive sent while it was behind.
+    fn hears_fast_serial(&self) -> bool {
+        false
+    }
     /// Bring the serial bus up to date after a drive moved.
     fn sync_iec_bus(&mut self, _bus: &mut IecBus) {}
     /// User port pin M.
