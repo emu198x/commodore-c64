@@ -254,7 +254,24 @@ impl Drive1581 {
     /// Whether the next cycle accesses the CIA on the serial bus.
     #[must_use]
     pub fn at_serial_port(&self) -> bool {
-        (0x4000..=0x5FFF).contains(&self.cpu.addr)
+        (0x4000..=0x5FFF).contains(&self.cpu.addr) || self.fast_serial_out()
+    }
+
+    /// Whether the drive's buffers put its CIA's serial port on the fast
+    /// serial lines (port B bit 5), so that any cycle may move them.
+    #[must_use]
+    pub fn fast_serial_out(&self) -> bool {
+        self.cia.port_b_latch() & self.cia.ddr_b() & 0x20 != 0
+    }
+
+    /// Drives the fast serial lines from the CIA's CNT and SP.
+    pub fn drive_fast_lines(&self, bus: &mut IecBus) {
+        let out = self.fast_serial_out();
+        bus.write_drive_fast_lines(
+            self.device_number,
+            !out || self.cia.cnt_line(),
+            !out || self.cia.sp_line(),
+        );
     }
 
     /// Advances the drive up to `cycles` CPU cycles, stopping short of one
@@ -392,6 +409,12 @@ impl Drive1581 {
         let jumper = (self.device_number.wrapping_sub(DEFAULT_DEVICE_NUMBER) & 0x03) << 3;
         self.cia.pa_in = 0x80 | jumper;
 
+        // The CIA's serial port is on the fast serial lines while the buffers
+        // point inwards, and sees only itself while they point outwards.
+        let listening = !self.fast_serial_out();
+        self.cia.cnt_in = !listening || bus.is_none_or(IecBus::fast_srq_high);
+        self.cia.sp_in = !listening || bus.is_none_or(IecBus::fast_data_high);
+
         // /ATN drives the CIA FLAG pin — a falling edge (ATN asserted) raises
         // the FLAG interrupt the DOS uses to enter its command handler.
         self.cia.flag = atn_high;
@@ -402,6 +425,7 @@ impl Drive1581 {
     /// the 1541's VIA1 Port B convention `write_drive_port_b` expects.
     fn drive_iec_outputs(&mut self, bus: &mut IecBus) {
         bus.write_drive_port_b_1581(self.device_number, self.cia.port_b_drive_state());
+        self.drive_fast_lines(bus);
     }
 
     /// Captures the full drive state for snapshotting.
