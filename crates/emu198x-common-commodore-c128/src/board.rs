@@ -79,6 +79,14 @@ impl<B: Board> C128Core<B> {
     pub fn set_c128_cartridge(&mut self, cartridge: Option<C128Cartridge>) {
         self.inner.set_c128_cartridge(cartridge)
     }
+    /// Forward the `C128::internal_rom` operation.
+    pub fn internal_rom(&self) -> Option<&InternalRom> {
+        self.inner.internal_rom()
+    }
+    /// Forward the `C128::set_internal_rom` operation.
+    pub fn set_internal_rom(&mut self, rom: Option<InternalRom>) {
+        self.inner.set_internal_rom(rom)
+    }
     /// Forward the `C128::insert_cartridge` operation.
     pub fn insert_cartridge(&mut self, image: &[u8]) -> Result<(), String> {
         self.inner.insert_cartridge(image)

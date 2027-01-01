@@ -31,6 +31,7 @@
 
 mod c64_mode;
 mod function_rom;
+mod internal_rom;
 mod m93c86;
 mod mmu;
 mod vdc;
@@ -52,6 +53,7 @@ use emu198x_zilog_z80::BusOp;
 pub use emu198x_zilog_z80::Z80;
 use format198x_commodore_c64_crt::{CrtSystem, system as crt_system};
 pub use function_rom::C128Cartridge;
+pub use internal_rom::InternalRom;
 use mmu::{Mmu, MmuEvent, Target};
 use serde::{Deserialize, Serialize};
 use vdc::Vdc;
@@ -159,6 +161,10 @@ struct Memory {
     /// in the same way. See [`C128::c128_cartridge`].
     #[serde(skip)]
     c128_cartridge: Option<C128Cartridge>,
+    /// The ROM in the internal socket. Left out in the same way. See
+    /// [`C128::internal_rom`].
+    #[serde(skip)]
+    internal_rom: Option<InternalRom>,
 }
 
 impl Memory {
@@ -300,6 +306,7 @@ impl C128 {
             c64_mode: C64Mode::default(),
             cartridge: CartridgePort::default(),
             c128_cartridge: None,
+            internal_rom: None,
         };
         let timing = model.timing();
         let mut cia1 = Cia6526::new_with_tod(timing.cia_tod_divider);
@@ -436,6 +443,20 @@ impl C128 {
     pub fn remove_cartridge(&mut self) {
         self.memory.cartridge.remove();
         self.memory.c128_cartridge = None;
+    }
+
+    /// The ROM in the internal function ROM socket, if one is fitted. A
+    /// serialised machine does not include this, so a save has to carry it as
+    /// well.
+    #[must_use]
+    pub const fn internal_rom(&self) -> Option<&InternalRom> {
+        self.memory.internal_rom.as_ref()
+    }
+
+    /// Fit a ROM in the internal socket, or empty it. The KERNAL only looks for
+    /// one as it starts, so reset the machine afterwards.
+    pub fn set_internal_rom(&mut self, rom: Option<InternalRom>) {
+        self.memory.internal_rom = rom;
     }
 
     /// Press the cartridge's button. Returns `false` when it has none.
@@ -951,7 +972,11 @@ impl C128 {
                 .as_ref()
                 .and_then(|cartridge| cartridge.rom_read(addr))
                 .unwrap_or_else(|| self.vic.phi1_data()),
-            Target::InternalFunctionRom | Target::Io => 0xFF,
+            Target::InternalFunctionRom(addr) => memory
+                .internal_rom
+                .as_ref()
+                .map_or_else(|| self.vic.phi1_data(), |rom| rom.read(addr)),
+            Target::Io => 0xFF,
         }
     }
 
