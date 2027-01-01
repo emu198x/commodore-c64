@@ -3,7 +3,9 @@ use emu198x_common_commodore_c64::board::Sid6581;
 use emu198x_common_commodore_c64::machine::SuperCpu;
 use emu198x_common_commodore_c64::*;
 use emu198x_common_commodore_c128::Z80;
-use emu198x_common_commodore_c128::{C64Mode, C128Model, C128Roms, PortState, RomError};
+use emu198x_common_commodore_c128::{
+    C64Mode, C128Cartridge, C128Model, C128Roms, PortState, RomError,
+};
 use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
 use emu198x_mos_cia_6526::Cia6526;
@@ -925,6 +927,36 @@ impl C128 {
         match self {
             Self::Pal(m) => m.set_cartridge_state(state),
             Self::Ntsc(m) => m.set_cartridge_state(state),
+        }
+    }
+    pub fn c128_cartridge(&self) -> Option<&C128Cartridge> {
+        match self {
+            Self::Pal(m) => m.c128_cartridge(),
+            Self::Ntsc(m) => m.c128_cartridge(),
+        }
+    }
+    pub fn set_c128_cartridge(&mut self, cartridge: Option<C128Cartridge>) {
+        match self {
+            Self::Pal(m) => m.set_c128_cartridge(cartridge),
+            Self::Ntsc(m) => m.set_c128_cartridge(cartridge),
+        }
+    }
+    pub fn insert_cartridge(&mut self, image: &[u8]) -> Result<(), String> {
+        match self {
+            Self::Pal(m) => m.insert_cartridge(image),
+            Self::Ntsc(m) => m.insert_cartridge(image),
+        }
+    }
+    pub fn remove_cartridge(&mut self) {
+        match self {
+            Self::Pal(m) => m.remove_cartridge(),
+            Self::Ntsc(m) => m.remove_cartridge(),
+        }
+    }
+    pub fn press_freeze(&mut self) -> bool {
+        match self {
+            Self::Pal(m) => m.press_freeze(),
+            Self::Ntsc(m) => m.press_freeze(),
         }
     }
     pub fn cartridge_port_mut(&mut self) -> &mut CartridgePort {
