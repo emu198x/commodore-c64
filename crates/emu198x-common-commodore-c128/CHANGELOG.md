@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.57.7](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-c128-v0.57.6...emu198x-common-commodore-c128-v0.57.7) - 2027-01-01
+
+### Fixed
+
+- *(c128)* read the 40-column text from where the VIC shows it
+
 ## [0.57.6](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-c128-v0.57.5...emu198x-common-commodore-c128-v0.57.6) - 2027-01-01
 
 ### Added
