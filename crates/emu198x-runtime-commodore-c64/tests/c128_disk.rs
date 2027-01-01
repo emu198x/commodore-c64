@@ -21,6 +21,7 @@ use emu198x_runtime_commodore_c64::{
 use emu198x_shell::{
     FamilyRuntime, HeadlessSession, HostIo, MachineCore, MachineError, MachineTime, MediaImage,
     MediaKind, MediaSet, NullAudioSink, NullFrameSink, NullTraceSink, ResetKind,
+    SessionQueryProvider,
 };
 use format198x_commodore_c64_d64::{D64Program, master};
 use serde_json::json;
@@ -50,7 +51,7 @@ fn stub_runtime() -> C128Runtime {
 }
 
 #[test]
-fn the_dos_roms_fit_a_1541_and_a_1581_in_the_c64s_slots() {
+fn the_dos_roms_fit_a_1571_and_a_1581_in_the_c64s_slots() {
     let mut runtime = stub_runtime();
     let slots: Vec<_> = runtime
         .profile()
@@ -68,13 +69,23 @@ fn the_dos_roms_fit_a_1541_and_a_1581_in_the_c64s_slots() {
             "internal-rom"
         ]
     );
-    assert_eq!(runtime.port_drive_kind(8), Some(DriveKind::C1541));
-    assert_eq!(runtime.port_drive_kind(9), Some(DriveKind::C1581));
-    assert!(runtime.drive_kind_available(DriveKind::C1571));
-    runtime
-        .set_port_drive(8, Some(DriveKind::C1571))
-        .expect("a 1571 on device 8");
     assert_eq!(runtime.port_drive_kind(8), Some(DriveKind::C1571));
+    assert_eq!(runtime.port_drive_kind(9), Some(DriveKind::C1581));
+    assert!(runtime.drive_kind_available(DriveKind::C1541));
+    runtime
+        .set_port_drive(8, Some(DriveKind::C1541))
+        .expect("a 1541 on device 8");
+    assert_eq!(runtime.port_drive_kind(8), Some(DriveKind::C1541));
+}
+
+#[test]
+fn device_8_is_a_1541_without_the_1571s_rom() {
+    let mut images = stub_images();
+    images.retain(|(id, _)| *id != "commodore-1571-dos-rom");
+    let runtime =
+        C128Runtime::from_firmware(C128Model::C128Pal, &firmware(&images)).expect("made-up ROMs");
+    assert_eq!(runtime.port_drive_kind(8), Some(DriveKind::C1541));
+    assert!(!runtime.drive_kind_available(DriveKind::C1571));
 }
 
 #[test]
@@ -108,6 +119,25 @@ fn disks_go_in_and_out_and_other_media_are_refused() {
     ));
 }
 
+/// Scripts read the same facts about the drive whichever of the two is fitted.
+#[test]
+fn a_1571_answers_every_query_a_1541_does() {
+    let mut runtime = stub_runtime();
+    insert(&mut runtime, "drive-8", &make_d64()).expect("insert");
+    let paths: Vec<String> = C64SessionQueryProvider
+        .query_paths(&runtime, Some("drive8."))
+        .into_iter()
+        .filter(|path| !path.contains('<'))
+        .chain(["drive8.mem.0000".to_owned()])
+        .collect();
+    assert!(paths.len() > 40, "{paths:?}");
+    for path in &paths {
+        let answer = query(&runtime, path);
+        assert!(answer.is_some_and(|value| !value.is_null()), "{path}");
+    }
+    assert_eq!(query(&runtime, "drive8.attached"), Some(json!(true)));
+}
+
 #[test]
 fn a_reset_restarts_the_drives_and_leaves_their_disks_in() {
     let mut runtime = stub_runtime();
@@ -129,7 +159,7 @@ fn a_save_carries_the_drives_and_their_disks() {
     // Into a machine with no drives of its own.
     let mut restored = C128Runtime::blank(C128Model::C128Pal);
     restored.restore(&saved).expect("restore");
-    assert_eq!(restored.port_drive_kind(8), Some(DriveKind::C1541));
+    assert_eq!(restored.port_drive_kind(8), Some(DriveKind::C1571));
     assert_eq!(restored.port_drive_kind(9), Some(DriveKind::C1581));
     assert_eq!(restored.flush_drive_image(8), Some(disk));
     run_frames(&mut runtime, 3);
@@ -152,10 +182,11 @@ fn a_save_from_before_the_c128_had_drives_keeps_the_ones_plugged_in() {
     run_frames(&mut runtime, 20);
     runtime.restore(&saved).expect("restore");
     assert!(runtime.time() > MachineTime::default(), "the save's time");
-    assert_eq!(runtime.port_drive_kind(8), Some(DriveKind::C1541));
+    assert_eq!(runtime.port_drive_kind(8), Some(DriveKind::C1571));
     assert_eq!(runtime.flush_drive_image(8), Some(disk));
-    // They start again from the moment the save was made.
-    let frame = 312 * 63;
+    // They start again from the moment the save was made. A 1571's time is
+    // counted in 2 MHz clocks.
+    let frame = 2 * 312 * 63;
     run_frames(&mut runtime, 2);
     let ran = query(&runtime, "drive8.cpu.cycles").and_then(|cycles| cycles.as_u64());
     assert!(

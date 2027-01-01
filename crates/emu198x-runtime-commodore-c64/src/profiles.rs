@@ -226,7 +226,8 @@ fn tape_slot() -> MediaSlot {
     )
 }
 
-/// The disk drives the profiles offer: a 1541 and a 1581 by default.
+/// The disk drives the profiles offer: by default a 1541 for a C64 or a 1571 for
+/// a C128, and a 1581.
 fn drive_slots() -> [MediaSlot; 2] {
     [
         ("drive-8", "Disk Drive 8"),
@@ -434,7 +435,7 @@ pub fn c128_profile_for(model: C128Model) -> MachineProfile {
     let (region, summary, clock_rate) = match model {
         C128Model::C128Pal => (
             Region::Pal,
-            "PAL Commodore 128 in C128 mode and C64 mode. The Z80 boots first and hands the bus to the 8502, which runs BASIC 7.0 to READY. on the 8566 VIC-IIe; with the 40/80 key down the KERNAL brings BASIC up on the 8563 VDC's 80-column screen instead. Real ROMs boot on both screens and load from a 1541, from a 1571 or 1581 over the fast serial lines, or from tape. Its own cartridges, and a function ROM in the socket inside it, run in C128 mode. GO64, a C64 cartridge, or the Commodore key held at a reset starts C64 mode, which needs the C64's BASIC and KERNAL ROMs. The 8502 also runs at 2 MHz. Not yet modelled: CP/M and memory expansions.",
+            "PAL Commodore 128 in C128 mode and C64 mode. The Z80 boots first and hands the bus to the 8502, which runs BASIC 7.0 to READY. on the 8566 VIC-IIe; with the 40/80 key down the KERNAL brings BASIC up on the 8563 VDC's 80-column screen instead. Real ROMs boot on both screens and load over the fast serial lines from a 1571, its usual drive, or a 1581, or from a 1541 or tape. Its own cartridges, and a function ROM in the socket inside it, run in C128 mode. GO64, a C64 cartridge, or the Commodore key held at a reset starts C64 mode, which needs the C64's BASIC and KERNAL ROMs. The 8502 also runs at 2 MHz. Not yet modelled: CP/M and memory expansions.",
             ClockRate::from_hz(TIMING_PAL_BREADBIN.cpu_hz),
         ),
         C128Model::C128Ntsc => (

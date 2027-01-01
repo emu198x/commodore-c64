@@ -9,6 +9,7 @@ use emu198x_common_commodore_c64::{AudioControls, C64Model, SidChannel};
 use emu198x_common_commodore_iec::IecBus;
 use emu198x_esp_at_modem::EspAtTcpBridge;
 use emu198x_machine_commodore_1541::Drive1541;
+use emu198x_machine_commodore_1571::Drive1571;
 use emu198x_machine_commodore_1581::Drive1581;
 use emu198x_shell::{
     AudioPacket, CapabilitySet, ControlCommand, FirmwareSet, FramePacket, HostIo, MachineCore,
@@ -35,9 +36,9 @@ const DOS1581_ROM_SIZE: usize = 0x8000;
 const FIRST_IEC_DEVICE: u8 = 8;
 /// Number of IEC ports the runtime models (devices 8–11).
 pub(crate) const IEC_PORT_COUNT: usize = 4;
-/// The 1541 defaults to device 8 (port 0).
-const DRIVE_1541_DEVICE_NUMBER: u8 = 8;
-/// The 1581 coexists with the 1541 by taking IEC device 9 (jumper 1).
+/// The device software loads from unless told otherwise: a 5.25-inch drive.
+const FIRST_DRIVE_DEVICE_NUMBER: u8 = 8;
+/// The 1581 takes IEC device 9 (jumper 1), beside the 5.25-inch drive.
 const DRIVE_1581_DEVICE_NUMBER: u8 = 9;
 pub(crate) const SCREEN_RAM_BASE: u16 = 0x0400;
 pub(crate) const SCREEN_TEXT_WIDTH: usize = 40;
@@ -219,7 +220,7 @@ impl C64Runtime {
         let mut runtime = Self::assemble(model, machine, roms);
         // Default port layout: a 1541 on device 8 when its ROM is present.
         if let Some(rom) = drive8_dos_rom {
-            runtime.supply_dos_rom(DriveKind::C1541, rom, Some(DRIVE_1541_DEVICE_NUMBER))?;
+            runtime.supply_dos_rom(DriveKind::C1541, rom, Some(FIRST_DRIVE_DEVICE_NUMBER))?;
         }
         Ok(runtime)
     }
@@ -256,7 +257,7 @@ impl C64Runtime {
             character.to_vec(),
             None,
         )?;
-        runtime.fit_default_drives(firmware)?;
+        runtime.fit_default_drives(firmware, &[DriveKind::C1541])?;
         Ok(runtime)
     }
 }
@@ -287,19 +288,23 @@ impl<M: C64FamilyMachine> C64FamilyRuntime<M> {
         }
     }
 
-    /// Fit the drives whose DOS ROMs are in `firmware`: a 1541 on device 8 and
-    /// a 1581 on device 9, where software addresses it as `,9`. A 1571's ROM
-    /// is kept for the drive selector but fits nothing by itself.
+    /// Keep the DOS ROMs in `firmware` for the drive selector, and fit two
+    /// drives: on device 8 the first of `first_drive` whose ROM is there, and
+    /// on device 9, where software addresses it as `,9`, a 1581.
     pub(crate) fn fit_default_drives(
         &mut self,
         firmware: &FirmwareSet<'_>,
+        first_drive: &[DriveKind],
     ) -> Result<(), MachineError> {
-        for (kind, device) in [
-            (DriveKind::C1541, Some(DRIVE_1541_DEVICE_NUMBER)),
-            (DriveKind::C1571, None),
-            (DriveKind::C1581, Some(DRIVE_1581_DEVICE_NUMBER)),
-        ] {
+        let held = |kind: &DriveKind| firmware.bytes(kind.dos_rom_id()).is_some();
+        let first = first_drive.iter().copied().find(held);
+        for kind in [DriveKind::C1541, DriveKind::C1571, DriveKind::C1581] {
             if let Some(rom) = firmware.bytes(kind.dos_rom_id()) {
+                let device = match kind {
+                    DriveKind::C1581 => Some(DRIVE_1581_DEVICE_NUMBER),
+                    _ if first == Some(kind) => Some(FIRST_DRIVE_DEVICE_NUMBER),
+                    _ => None,
+                };
                 self.supply_dos_rom(kind, rom.to_vec(), device)?;
             }
         }
@@ -535,11 +540,16 @@ impl C64Runtime {
 
 impl<M: C64FamilyMachine> C64FamilyRuntime<M> {
     /// The 1541 on device 8, when port 0 holds one. Returns `None` if the port
-    /// is empty or holds a different model; the `drive8.*` query surface and the
-    /// disk-autoload path are 1541-shaped and read through here.
+    /// is empty or holds a different model.
     #[must_use]
     pub fn drive8(&self) -> Option<&Drive1541> {
         self.drives[0].as_ref().and_then(IecDrive::as_1541)
+    }
+
+    /// The 1571 on device 8, when port 0 holds one.
+    #[must_use]
+    pub(crate) fn drive8_as_1571(&self) -> Option<&Drive1571> {
+        self.drives[0].as_ref().and_then(IecDrive::as_1571)
     }
 
     /// The first attached 1581 drive, whichever port holds it. Defaults to

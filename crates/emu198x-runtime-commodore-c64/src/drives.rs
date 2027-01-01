@@ -305,6 +305,15 @@ impl IecDrive {
         }
     }
 
+    /// The wrapped 1571, when this port holds one.
+    #[must_use]
+    pub(crate) fn as_1571(&self) -> Option<&Drive1571> {
+        match self {
+            Self::C1571(drive) => Some(drive),
+            _ => None,
+        }
+    }
+
     /// The wrapped 1581, when this port holds one.
     #[must_use]
     pub(crate) fn as_1581(&self) -> Option<&Drive1581> {

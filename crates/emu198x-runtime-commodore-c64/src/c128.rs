@@ -28,6 +28,7 @@ use emu198x_shell::{
 };
 use serde_json::json;
 
+use crate::drives::DriveKind;
 use crate::profiles::{C128Model, c128_profile_for};
 use crate::runtime::{C64FamilyRuntime, drive_slot_device};
 use crate::variants::{C64FamilyMachine, C64FamilyModel};
@@ -177,7 +178,9 @@ impl C64FamilyMachine for C128 {
                 })?;
         }
         let mut runtime = C128Runtime::assemble(model, machine, roms);
-        runtime.fit_default_drives(firmware)?;
+        // The 1571 is the C128's own drive: it reads the 1541's disks too, and
+        // loads several times as fast.
+        runtime.fit_default_drives(firmware, &[DriveKind::C1571, DriveKind::C1541])?;
         Ok(runtime)
     }
 
