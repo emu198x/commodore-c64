@@ -162,6 +162,11 @@ pub(crate) const C128_FAST_VERSION: u32 = 35;
 /// are doubled as it loads.
 const DRIVE_1571_VERSION: u32 = 36;
 
+/// Version 37 is a C128's version 36 followed by the GeoRAM or REU in its
+/// cartridge port, with its RAM and any transfer in progress (#2527). A C128
+/// without one is still saved as before. An earlier C128 had none.
+pub(crate) const C128_EXPANSION_VERSION: u32 = 37;
+
 /// How version 28 encodes having no transfer in progress.
 const NO_TRANSFER: [u8; 3] = [0; 3];
 
@@ -171,9 +176,8 @@ const NO_TRANSFER: [u8; 3] = [0; 3];
 /// expansion bookkeeping a reset rebuilds from).
 ///
 /// Generic over the machine's own snapshot type, so a C64's envelope encodes
-/// exactly as it did before the runtime hosted a second machine. A C128's
-/// carries no expansions, which is what it has; its profile id keeps it from
-/// being restored into a C64, and the C64's from a C128.
+/// exactly as it did before the runtime hosted a second machine. Its profile id
+/// keeps a C128's from being restored into a C64, and the C64's from a C128.
 #[derive(Serialize, Deserialize)]
 struct SnapshotEnvelopeV13<S> {
     version: u32,
@@ -200,7 +204,9 @@ pub(crate) fn encode<M: C64FamilyMachine>(
     let drives = runtime.drives_snapshot();
     let mut bytes = postcard::to_allocvec(&SnapshotEnvelopeV13 {
         version: if extras.is_some() {
-            if drives.iter().flatten().any(IecDriveSnapshot::is_1571) {
+            if let Some(version) = runtime.machine().newer_extras_version() {
+                version
+            } else if drives.iter().flatten().any(IecDriveSnapshot::is_1571) {
                 DRIVE_1571_VERSION
             } else {
                 M::extras_version()
@@ -262,7 +268,9 @@ pub(crate) fn decode<M: C64FamilyMachine>(
         }
     })?;
     let newest = M::extras_version();
-    if !(SNAPSHOT_VERSION..=newest).contains(&version) && version != DRIVE_1571_VERSION {
+    if !(SNAPSHOT_VERSION..=newest).contains(&version)
+        && !(DRIVE_1571_VERSION..=C128_EXPANSION_VERSION).contains(&version)
+    {
         return Err(MachineError::InvalidSnapshot {
             reason: format!(
                 "unsupported snapshot version {version}; expected {SNAPSHOT_VERSION} to {newest}"
@@ -274,8 +282,10 @@ pub(crate) fn decode<M: C64FamilyMachine>(
         .map_err(decode_failed)?;
     debug_assert_eq!(snapshot.version, version);
     let (adapter, extras) = match version {
-        EXTRAS_VERSION..=DRIVE_1571_VERSION => postcard::take_from_bytes::<Option<Adapter>>(rest)
-            .map(|(adapter, extras)| (adapter, Some(extras.to_vec()))),
+        EXTRAS_VERSION..=C128_EXPANSION_VERSION => {
+            postcard::take_from_bytes::<Option<Adapter>>(rest)
+                .map(|(adapter, extras)| (adapter, Some(extras.to_vec())))
+        }
         PADDLE_VERSION => postcard::take_from_bytes::<Option<Adapter>>(rest)
             .map(|(adapter, extras)| (adapter, Some([extras, &NO_TRANSFER].concat()))),
         ADAPTER_VERSION => postcard::from_bytes(rest).map(|adapter| (Some(adapter), None)),

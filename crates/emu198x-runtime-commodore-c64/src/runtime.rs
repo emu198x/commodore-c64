@@ -701,6 +701,29 @@ impl<M: C64FamilyMachine> C64FamilyRuntime<M> {
     }
 }
 
+impl<M: C64FamilyMachine> C64FamilyRuntime<M> {
+    /// Attaches (`Some(size_kb)`) or detaches (`None`) a GeoRAM RAM expansion.
+    /// The unit is retained so a later reset re-attaches it.
+    pub fn set_georam(&mut self, size_kb: Option<usize>) {
+        self.georam_kb = size_kb;
+        self.machine.set_georam(size_kb);
+    }
+
+    /// Attaches (`Some(size_kb)`) or detaches (`None`) a 17xx REU. Retained so a
+    /// later reset re-attaches it.
+    pub fn set_reu(&mut self, size_kb: Option<usize>) {
+        self.reu_kb = size_kb;
+        self.machine.set_reu(size_kb);
+    }
+
+    /// Plug the expansion RAM back into a machine just rebuilt by a reset, with
+    /// its RAM clear.
+    pub(crate) fn reattach_expansion_ram(&mut self) {
+        self.machine.set_georam(self.georam_kb);
+        self.machine.set_reu(self.reu_kb);
+    }
+}
+
 impl C64Runtime {
     /// The C64's half of a reset: what stays plugged in goes back in.
     pub(crate) fn c64_reattach_after_reset(&mut self) -> Result<(), MachineError> {
@@ -714,13 +737,7 @@ impl C64Runtime {
                     reason,
                 })?;
         }
-        // The GeoRAM expansion likewise stays plugged in across a reset.
-        if let Some(size_kb) = self.georam_kb {
-            self.machine.attach_georam(size_kb);
-        }
-        if let Some(size_kb) = self.reu_kb {
-            self.machine.attach_reu(size_kb);
-        }
+        self.reattach_expansion_ram();
         if let Some((rom, superram)) = &self.supercpu {
             self.machine
                 .fit_supercpu(rom.clone(), *superram)
@@ -734,26 +751,6 @@ impl C64Runtime {
             self.machine.attach_mouse_1351(port);
         }
         Ok(())
-    }
-
-    /// Attaches (`Some(size_kb)`) or detaches (`None`) a GeoRAM RAM expansion.
-    /// The unit is retained so a later reset re-attaches it.
-    pub fn set_georam(&mut self, size_kb: Option<usize>) {
-        self.georam_kb = size_kb;
-        match size_kb {
-            Some(kb) => self.machine.attach_georam(kb),
-            None => self.machine.detach_georam(),
-        }
-    }
-
-    /// Attaches (`Some(size_kb)`) or detaches (`None`) a 17xx REU. Retained so a
-    /// later reset re-attaches it.
-    pub fn set_reu(&mut self, size_kb: Option<usize>) {
-        self.reu_kb = size_kb;
-        match size_kb {
-            Some(kb) => self.machine.attach_reu(kb),
-            None => self.machine.detach_reu(),
-        }
     }
 
     /// Fits a CMD SuperCPU with `Some((firmware, superram_bytes))`, or removes

@@ -14,7 +14,9 @@
 
 use crate::boards::C128;
 use emu198x_common_commodore_c64::timing::C64Timing;
-use emu198x_common_commodore_c64::{CartridgePortState, ControlPorts, KeyboardMatrix};
+use emu198x_common_commodore_c64::{
+    CartridgePortState, ControlPorts, ExpansionRam, ExpansionRamState, KeyboardMatrix,
+};
 use emu198x_common_commodore_c128::{C64Mode, C128Roms, RomError};
 use emu198x_common_commodore_c128::{C128Cartridge, Datasette, InternalRom};
 use emu198x_common_commodore_iec::IecBus;
@@ -260,6 +262,20 @@ impl C64FamilyMachine for C128 {
         Self::control_ports_mut(self)
     }
 
+    fn set_georam(&mut self, size_kb: Option<usize>) {
+        match size_kb {
+            Some(kb) => self.expansion_ram_mut().attach_georam(kb),
+            None => self.expansion_ram_mut().detach_georam(),
+        }
+    }
+
+    fn set_reu(&mut self, size_kb: Option<usize>) {
+        match size_kb {
+            Some(kb) => self.expansion_ram_mut().attach_reu(kb),
+            None => self.expansion_ram_mut().detach_reu(),
+        }
+    }
+
     fn apply_input_event(&mut self, event: &InputEvent) {
         apply_c128_input_event(self, event);
     }
@@ -277,10 +293,11 @@ impl C64FamilyMachine for C128 {
 
     /// The machine's C64 mode, its control ports, its cartridge port, the C128
     /// cartridge in that port, the ROM in its internal socket, its tape deck,
-    /// whether CAPS LOCK is down, then the half of a 2 MHz cycle it has run.
+    /// whether CAPS LOCK is down, the half of a 2 MHz cycle it has run, then its
+    /// expansion RAM if it has any.
     ///
     /// Each was added at the end by a later version, and a save from before it
-    /// has none: version 35 the half cycle, 34 the tape deck and CAPS LOCK, 33
+    /// has none: version 37 the expansion RAM, 35 the half cycle, 34 the tape deck and CAPS LOCK, 33
     /// the internal ROM, 32 the C128 cartridge, 31 the cartridge port, 30 the
     /// control ports and 29 C64 mode. Version 28 has the extras, left empty.
     fn snapshot_extras(&self) -> Option<Vec<u8>> {
@@ -294,11 +311,20 @@ impl C64FamilyMachine for C128 {
             self.caps_lock(),
             self.first_half(),
         );
-        Some(postcard::to_allocvec(&extras).expect("they always encode"))
+        let mut bytes = postcard::to_allocvec(&extras).expect("they always encode");
+        if has_expansion_ram(self) {
+            bytes = postcard::to_extend(&self.expansion_ram().state(), bytes)
+                .expect("it always encodes");
+        }
+        Some(bytes)
     }
 
     fn extras_version() -> u32 {
         crate::snapshot::C128_FAST_VERSION
+    }
+
+    fn newer_extras_version(&self) -> Option<u32> {
+        has_expansion_ram(self).then_some(crate::snapshot::C128_EXPANSION_VERSION)
     }
 
     fn restore_snapshot_with_extras(
@@ -333,8 +359,12 @@ impl C64FamilyMachine for C128 {
             [] => ((Datasette::new(), false), rest),
             _ => postcard::take_from_bytes(rest).map_err(|reason| reason.to_string())?,
         };
-        let first_half = match rest {
-            [] => None,
+        let (first_half, rest) = match rest {
+            [] => (None, rest),
+            _ => postcard::take_from_bytes(rest).map_err(|reason| reason.to_string())?,
+        };
+        let expansion = match rest {
+            [] => ExpansionRamState::default(),
             _ => postcard::from_bytes(rest).map_err(|reason| reason.to_string())?,
         };
         if let Some(rom) = &internal_rom {
@@ -353,6 +383,7 @@ impl C64FamilyMachine for C128 {
         restored.connect_datasette(datasette);
         restored.set_caps_lock(caps_lock);
         restored.set_first_half(first_half);
+        *restored.expansion_ram_mut() = ExpansionRam::from_state(expansion)?;
         *self = restored;
         Ok(())
     }
@@ -376,7 +407,9 @@ impl C64FamilyMachine for C128 {
     }
 
     /// The cartridge stays in its slot, started afresh. A C128 one already has.
+    /// The expansion RAM is plugged in again with its RAM clear.
     fn reattach_after_reset(runtime: &mut C128Runtime) -> Result<(), MachineError> {
+        runtime.reattach_expansion_ram();
         if runtime.machine().c128_cartridge().is_some() {
             return Ok(());
         }
@@ -547,6 +580,11 @@ impl C128Runtime {
     pub fn flush_tape_image(&self) -> Result<Option<Vec<u8>>, String> {
         self.machine().flush_tape_image()
     }
+}
+
+/// Whether there is a GeoRAM or a REU in the cartridge port.
+fn has_expansion_ram(machine: &C128) -> bool {
+    machine.expansion_ram().has_georam() || machine.expansion_ram().has_reu()
 }
 
 /// C64 mode's ROMs, when the firmware has both.
