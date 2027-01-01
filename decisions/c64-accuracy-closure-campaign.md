@@ -282,7 +282,10 @@ Other claim boundaries remain:
   and two 8580 `wf12nsr` cells, noise+pulse over a full register, which
   read `$FC` (reSID's value) where the chip reads `$F8`. reSIDfp's guessed
   noise+pulse model gives `$FE`, so neither reference reaches it.
-- Ultimax unmapped reads do not yet model the required open-bus behaviour.
+- Ultimax unmapped reads return the byte the VIC-II fetched in Phi1, and writes
+  reach only `$0000-$0FFF` and the cartridge (emu198x/emu198x#3165). The map
+  follows "The C64 PLA Dissected" (2012); nobody has measured the byte itself
+  inside these holes on a real machine.
 - Invalid matrix accesses deliberately do not update the simplified
   `last_bus_data` latch. The effect of disconnected Phi2 activity on that
   latch remains an evidence-bounded open-bus question.
