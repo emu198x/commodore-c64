@@ -20,7 +20,7 @@ pub(crate) enum FreezeCart {
 impl FreezeCart {
     /// `(exrom_asserted, game_asserted)` for the current state.
     #[must_use]
-    pub(crate) fn lines(&self) -> (bool, bool) {
+    pub(crate) const fn lines(&self) -> (bool, bool) {
         match self {
             Self::ActionReplay(c) => c.lines(),
             Self::FinalCartridge3(c) => c.lines(),
@@ -29,7 +29,7 @@ impl FreezeCart {
 
     /// Ultimax mode: GAME asserted, EXROM not.
     #[must_use]
-    pub(crate) fn ultimax(&self) -> bool {
+    pub(crate) const fn ultimax(&self) -> bool {
         match self {
             Self::ActionReplay(c) => c.ultimax(),
             Self::FinalCartridge3(c) => c.ultimax(),

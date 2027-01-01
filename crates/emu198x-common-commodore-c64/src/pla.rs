@@ -22,7 +22,9 @@ pub enum Selected {
 /// What a CPU read of `addr` reaches, with `port` on the processor port's
 /// pins: bit 0 is LORAM, bit 1 HIRAM and bit 2 CHAREN. `ultimax` is set while
 /// a cartridge pulls `/GAME` low and leaves `/EXROM` high, which takes BASIC
-/// and the KERNAL out of the map.
+/// and the KERNAL out of the map and leaves the I/O chips in it whatever the
+/// port holds. It takes most of the RAM out too, so there
+/// [`Selected::Ram`] means RAM only where [`ram_answers`] says so.
 ///
 /// The character ROM shows with CHAREN low and either LORAM or HIRAM high,
 /// not only with both.
@@ -31,8 +33,8 @@ pub const fn select(port: u8, ultimax: bool, addr: u16) -> Selected {
     let (loram, hiram, charen) = (port & 1 != 0, port & 2 != 0, port & 4 != 0);
     match addr {
         0xA000..=0xBFFF if loram && hiram && !ultimax => Selected::Basic,
-        0xD000..=0xDFFF if loram || hiram => {
-            if charen {
+        0xD000..=0xDFFF if loram || hiram || ultimax => {
+            if charen || ultimax {
                 Selected::Io
             } else {
                 Selected::CharacterRom
@@ -41,6 +43,20 @@ pub const fn select(port: u8, ultimax: bool, addr: u16) -> Selected {
         0xE000..=0xFFFF if hiram && !ultimax => Selected::Kernal,
         _ => Selected::Ram,
     }
+}
+
+/// Whether the PLA lets RAM answer the CPU at `addr`, for a read where no ROM
+/// or chip does, or for a write.
+///
+/// It always does without a cartridge in Ultimax mode. In that mode only the
+/// first 4 KB of RAM is there: a write to `$8000-$9FFF` or `$E000-$FFFF`
+/// reaches the cartridge alone, and nothing at all is connected at
+/// `$1000-$7FFF`, `$A000-$BFFF` and `$C000-$CFFF` (Thomas Giesel, "The C64 PLA
+/// Dissected", 2012, section 2.7 and table A.9). Nicolas Welte's dump of the
+/// C128's 8721 PLA (1999) disables its RAM at the same addresses.
+#[must_use]
+pub const fn ram_answers(ultimax: bool, addr: u16) -> bool {
+    !ultimax || addr < 0x1000
 }
 
 /// Whether the VIC-II reads the character ROM at `offset` in its 16 KB `bank`:
@@ -84,8 +100,19 @@ mod tests {
     fn ultimax_hides_the_roms_from_the_cpu_and_the_vic() {
         assert_eq!(select(7, true, 0xA000), Selected::Ram);
         assert_eq!(select(7, true, 0xE000), Selected::Ram);
-        assert_eq!(select(7, true, 0xD000), Selected::Io);
+        for port in 0..8 {
+            assert_eq!(select(port, true, 0xD000), Selected::Io, "port {port}");
+            assert_eq!(select(port, true, 0xDFFF), Selected::Io, "port {port}");
+        }
         assert!(!vic_reads_character_rom(true, 0, 0x1000));
+    }
+
+    #[test]
+    fn ultimax_leaves_only_the_first_4_kb_of_ram() {
+        for addr in 0..=0xFFFF {
+            assert!(ram_answers(false, addr), "${addr:04X}");
+            assert_eq!(ram_answers(true, addr), addr <= 0x0FFF, "${addr:04X}");
+        }
     }
 
     #[test]

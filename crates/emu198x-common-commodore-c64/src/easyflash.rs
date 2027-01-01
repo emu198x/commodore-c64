@@ -75,13 +75,13 @@ impl EasyFlash {
 
     /// `(exrom_asserted, game_asserted)` for the current register state.
     #[must_use]
-    pub(crate) fn lines(&self) -> (bool, bool) {
-        MEMCONFIG[usize::from(u8::from(self.jumper) << 3 | (self.control & 0x07))]
+    pub(crate) const fn lines(&self) -> (bool, bool) {
+        MEMCONFIG[(self.jumper as usize) << 3 | (self.control & 0x07) as usize]
     }
 
     /// Ultimax mode: GAME asserted, EXROM not.
     #[must_use]
-    pub(crate) fn ultimax(&self) -> bool {
+    pub(crate) const fn ultimax(&self) -> bool {
         let (exrom, game) = self.lines();
         game && !exrom
     }
