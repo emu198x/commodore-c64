@@ -1,4 +1,5 @@
-//! Cartridges on the C128: the C64's, which start C64 mode, and its own.
+//! Cartridges on the C128: the C64's, which start C64 mode, and its own. And
+//! the function ROM that goes in the socket inside it.
 //!
 //! The real-ROM tests are gated `#[ignore]` and read the same folders as
 //! `c128_c64_mode.rs`. Every cartridge here is made up.
@@ -56,6 +57,12 @@ fn plug_in(runtime: &mut C128Runtime, image: &[u8]) -> Result<(), MachineError> 
     runtime.load_media(&media)
 }
 
+fn fit_rom(runtime: &mut C128Runtime, image: &[u8]) -> Result<(), MachineError> {
+    let mut media = MediaSet::new();
+    media.push(MediaImage::new("internal-rom", MediaKind::Cartridge, image));
+    runtime.load_media(&media)
+}
+
 fn seen<const N: usize>(runtime: &C128Runtime) -> [u8; N] {
     std::array::from_fn(|at| runtime.machine().ram(0x0400 + at as u32))
 }
@@ -95,16 +102,17 @@ fn the_slot_takes_only_cartridges_and_keeps_them() {
     assert_eq!(sensed(&runtime), 0x30);
 }
 
-/// Version 31 is version 32 without the C128 cartridge at the end, and version
-/// 30 has no cartridge port before it either.
+/// Version 32 is version 33 without the internal ROM at the end, version 31 has
+/// no C128 cartridge before it either, and version 30 no cartridge port.
 #[test]
-fn a_save_from_before_the_slot_has_no_cartridge() {
+fn a_save_from_before_each_slot_has_it_empty() {
     let empty = C128Runtime::blank(C128Model::C128Pal);
     let mut saved = empty.snapshot().expect("save");
-    assert_eq!(saved[0], 32);
+    assert_eq!(saved[0], 33);
+    let internal = postcard::to_allocvec(&empty.machine().internal_rom()).expect("none");
     let c128 = postcard::to_allocvec(&empty.machine().c128_cartridge()).expect("none");
     let port = postcard::to_allocvec(&empty.machine().cartridge_state()).expect("port");
-    for (version, part) in [(31, c128), (30, port)] {
+    for (version, part) in [(32, internal), (31, c128), (30, port)] {
         assert!(saved.ends_with(&part));
         saved.truncate(saved.len() - part.len());
         saved[0] = version;
@@ -114,6 +122,7 @@ fn a_save_from_before_the_slot_has_no_cartridge() {
         ] {
             let mut runtime = C128Runtime::blank(C128Model::C128Pal);
             plug_in(&mut runtime, &image).expect("cartridge");
+            fit_rom(&mut runtime, &[0x44; 0x4000]).expect("ROM");
             runtime.restore(&saved).expect("restore");
             assert!(runtime.snapshot().expect("save") == empty.snapshot().expect("save"));
         }
@@ -192,6 +201,44 @@ fn a_c128_cartridge_takes_the_slot_and_leaves_the_machine_in_c128_mode() {
     runtime.eject_media("cartridge-1").expect("eject");
     runtime.reset(ResetKind::Hard);
     assert!(runtime.machine().c128_cartridge().is_none());
+}
+
+/// The internal ROM has its own places in the map, so it and a cartridge can be
+/// in together.
+#[test]
+fn an_internal_rom_stays_in_its_socket_beside_a_cartridge() {
+    let mut runtime = C128Runtime::blank(C128Model::C128Pal);
+    let image = c128_crt(0, &[(0, 0x8000, vec![0x22; 0x4000])]);
+    plug_in(&mut runtime, &image).expect("cartridge");
+    assert!(fit_rom(&mut runtime, &image).is_err(), "not a bare ROM");
+    assert!(runtime.machine().internal_rom().is_none());
+    let rom = [vec![0x44; 0x4000], vec![0x55; 0x4000]].concat();
+    fit_rom(&mut runtime, &rom).expect("ROM");
+
+    let seen = |runtime: &mut C128Runtime| {
+        // Internal in both areas, then the cartridge in the low one.
+        let machine = runtime.machine_mut();
+        machine.poke(0xFF00, 0x16);
+        let internal = [machine.peek(0x8000), machine.peek(0xFFFF)];
+        machine.poke(0xFF00, 0x1A);
+        (internal, machine.peek(0x8000))
+    };
+    assert_eq!(seen(&mut runtime), ([0x44, 0x55], 0x22));
+    runtime.reset(ResetKind::Hard);
+    assert_eq!(seen(&mut runtime), ([0x44, 0x55], 0x22), "through a reset");
+
+    let saved = runtime.snapshot().expect("save");
+    let mut restored = C128Runtime::blank(C128Model::C128Pal);
+    restored.restore(&saved).expect("restore");
+    assert!(restored.snapshot().expect("save") == saved);
+    restored.reset(ResetKind::Hard);
+    assert_eq!(seen(&mut restored), ([0x44, 0x55], 0x22), "through a save");
+
+    restored.eject_media("cartridge-1").expect("eject");
+    assert!(restored.machine().internal_rom().is_some());
+    restored.eject_media("internal-rom").expect("eject");
+    restored.reset(ResetKind::Hard);
+    assert!(restored.machine().internal_rom().is_none());
 }
 
 fn started_with(model: C128Model, image: &[u8]) -> C128Runtime {
@@ -296,6 +343,38 @@ fn the_real_roms_start_function_roms_in_either_area() {
             let rom = function_rom(address, 0xFF, &program);
             let runtime = started_with_frames(model, &c128_crt(0, &[(0, address, rom)]), 700);
             assert_eq!(runtime.machine().ram(0x1310), 1, "{address:04X}");
+            let screen = query(&runtime, "screen.text.lines").expect("screen");
+            assert!(screen.to_string().contains("READY."), "{address:04X}");
+        }
+    }
+}
+
+/// The KERNAL looks for the internal ROM as it does for a cartridge, in both
+/// areas, and lists the ID of each it finds at `$0AC1-$0AC4`.
+#[test]
+#[ignore = "needs the real C128 and C64 ROMs"]
+fn the_real_roms_start_an_internal_rom() {
+    for model in C128Model::ALL {
+        for (area, address) in [(0, 0x8000), (1, 0xC000)] {
+            let mut program = COUNT_AND_RETURN.to_vec();
+            program[1..3].copy_from_slice(&[0x10, 0x13]);
+            let mut image = vec![0; 0x8000];
+            image[area * 0x4000..][..0x4000]
+                .copy_from_slice(&function_rom(address, 0xFE, &program));
+            let mut runtime =
+                C128Runtime::from_firmware(model, &real_firmware()).expect("firmware");
+            fit_rom(&mut runtime, &image).expect("ROM");
+            runtime.reset(ResetKind::Hard);
+            run_frames(&mut runtime, 700);
+            let ram = |addr| runtime.machine().ram(addr);
+            assert_eq!(ram(0x1310), 1, "{address:04X}");
+            let ids: Vec<u8> = (0x0AC1..=0x0AC4).map(ram).collect();
+            assert_eq!(
+                ids.iter().filter(|id| **id == 0xFE).count(),
+                1,
+                "{ids:02X?}"
+            );
+            assert!(!in_c64_mode(&runtime));
             let screen = query(&runtime, "screen.text.lines").expect("screen");
             assert!(screen.to_string().contains("READY."), "{address:04X}");
         }

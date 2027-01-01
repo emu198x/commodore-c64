@@ -4,7 +4,7 @@ use emu198x_common_commodore_c64::machine::SuperCpu;
 use emu198x_common_commodore_c64::*;
 use emu198x_common_commodore_c128::Z80;
 use emu198x_common_commodore_c128::{
-    C64Mode, C128Cartridge, C128Model, C128Roms, PortState, RomError,
+    C64Mode, C128Cartridge, C128Model, C128Roms, InternalRom, PortState, RomError,
 };
 use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
@@ -933,6 +933,18 @@ impl C128 {
         match self {
             Self::Pal(m) => m.c128_cartridge(),
             Self::Ntsc(m) => m.c128_cartridge(),
+        }
+    }
+    pub fn internal_rom(&self) -> Option<&InternalRom> {
+        match self {
+            Self::Pal(m) => m.internal_rom(),
+            Self::Ntsc(m) => m.internal_rom(),
+        }
+    }
+    pub fn set_internal_rom(&mut self, rom: Option<InternalRom>) {
+        match self {
+            Self::Pal(m) => m.set_internal_rom(rom),
+            Self::Ntsc(m) => m.set_internal_rom(rom),
         }
     }
     pub fn set_c128_cartridge(&mut self, cartridge: Option<C128Cartridge>) {
