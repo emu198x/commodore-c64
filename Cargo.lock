@@ -250,7 +250,7 @@ dependencies = [
 
 [[package]]
 name = "emu198x-common-commodore-c128"
-version = "0.56.7"
+version = "0.56.8"
 dependencies = [
  "emu198x-common-commodore-c64",
  "emu198x-common-commodore-iec",
@@ -374,14 +374,14 @@ dependencies = [
 
 [[package]]
 name = "emu198x-machine-commodore-c128-ntsc"
-version = "0.55.7"
+version = "0.55.8"
 dependencies = [
  "emu198x-common-commodore-c128",
 ]
 
 [[package]]
 name = "emu198x-machine-commodore-c128-pal"
-version = "0.55.7"
+version = "0.55.8"
 dependencies = [
  "emu198x-common-commodore-c128",
 ]
@@ -468,7 +468,7 @@ checksum = "6f2ba7497eca8518d699c343359c6bebab174fa7dbbb400f4189e3d8dadec356"
 
 [[package]]
 name = "emu198x-runtime-commodore-c64"
-version = "0.58.10"
+version = "0.58.11"
 dependencies = [
  "emu198x-common-commodore-c128",
  "emu198x-common-commodore-c64",
