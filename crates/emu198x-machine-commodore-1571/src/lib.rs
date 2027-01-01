@@ -25,12 +25,13 @@ use emu198x_mos_cia_6526::Cia6526;
 use emu198x_mos_via_6522::Via6522;
 use emu198x_western_digital_wd1770::Wd1770;
 use format198x_commodore_c64_d64::{
-    D64FileType, D64ParseError, parse_directory, sectors_in_track, write_sector,
+    D64Directory, D64FileType, D64ParseError, parse_directory, sectors_in_track, write_sector,
 };
 use format198x_commodore_c64_g64::G64ParseError;
 use format198x_commodore_c128_d71::{
-    D71ParseError, parse_directory as parse_directory_d71, read_sector as read_sector_d71,
-    sectors_in_track as sectors_in_track_d71, write_sector as write_sector_d71,
+    D71Directory, D71ParseError, parse_directory as parse_directory_d71,
+    read_sector as read_sector_d71, sectors_in_track as sectors_in_track_d71,
+    write_sector as write_sector_d71,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -370,7 +371,9 @@ impl Drive1571 {
     ///
     /// # Errors
     ///
-    /// Returns an error if the `D64` image is malformed.
+    /// Returns an error if the image isn't a size a `D64` can be. Its directory
+    /// needn't be readable: a CP/M disk or a protected game has none, and is
+    /// loaded with an empty listing.
     pub fn load_d64_bytes(&mut self, bytes: &[u8]) -> Result<(), Drive1571MediaError> {
         self.load_d64_bytes_writable(bytes, false)
     }
@@ -384,15 +387,21 @@ impl Drive1571 {
     ///
     /// # Errors
     ///
-    /// Returns an error if the `D64` image is malformed.
+    /// Returns an error if the image isn't a size a `D64` can be. Its directory
+    /// needn't be readable: a CP/M disk or a protected game has none, and is
+    /// loaded with an empty listing.
     pub fn load_d64_bytes_writable(
         &mut self,
         bytes: &[u8],
         writable: bool,
     ) -> Result<(), Drive1571MediaError> {
-        let directory = parse_directory(bytes)?;
         self.engine
             .set_surface(with_blank_side_1(GcrSurface::from_d64(bytes)?));
+        let directory = parse_directory(bytes).unwrap_or_else(|_| D64Directory {
+            disk_name: String::new(),
+            disk_id: String::new(),
+            entries: Vec::new(),
+        });
         self.disk = Some(Drive1571Disk {
             image_bytes: bytes.to_vec(),
             disk_name: directory.disk_name,
@@ -419,7 +428,9 @@ impl Drive1571 {
     ///
     /// # Errors
     ///
-    /// Returns an error if the `D71` image is malformed.
+    /// Returns an error if the image isn't a size a `D71` can be. Its directory
+    /// needn't be readable: a CP/M disk or a protected game has none, and is
+    /// loaded with an empty listing.
     pub fn load_d71_bytes(&mut self, bytes: &[u8]) -> Result<(), Drive1571MediaError> {
         self.load_d71_bytes_writable(bytes, false)
     }
@@ -432,14 +443,20 @@ impl Drive1571 {
     ///
     /// # Errors
     ///
-    /// Returns an error if the `D71` image is malformed.
+    /// Returns an error if the image isn't a size a `D71` can be. Its directory
+    /// needn't be readable: a CP/M disk or a protected game has none, and is
+    /// loaded with an empty listing.
     pub fn load_d71_bytes_writable(
         &mut self,
         bytes: &[u8],
         writable: bool,
     ) -> Result<(), Drive1571MediaError> {
-        let directory = parse_directory_d71(bytes)?;
         self.engine.set_surface(build_track_data_d71(bytes)?);
+        let directory = parse_directory_d71(bytes).unwrap_or_else(|_| D71Directory {
+            disk_name: String::new(),
+            disk_id: String::new(),
+            entries: Vec::new(),
+        });
         self.disk = Some(Drive1571Disk {
             image_bytes: bytes.to_vec(),
             disk_name: directory.disk_name,
@@ -2081,6 +2098,33 @@ mod tests {
             !machine.byte_ready_active(),
             "PCR bit 1 disables byte-ready even when CA2 output state is high"
         );
+    }
+
+    /// Track 18 of a CP/M disk holds files, not CBM DOS's directory.
+    #[test]
+    fn a_disk_without_a_directory_loads_with_an_empty_listing() {
+        let mut d64 = vec![0; 174_848];
+        d64[0x1_6600] = 200; // 18/1: the next directory sector's track
+        let mut d71 = vec![0; 349_696];
+        d71[0x1_6600] = 200;
+        for image in [d64, d71] {
+            let mut drive = Drive1571::new(Drive1571Config {
+                dos_rom: &make_rom(&[], 0xC000),
+            })
+            .expect("drive");
+            let load = |drive: &mut Drive1571, bytes: &[u8]| {
+                if image.len() > 200_000 {
+                    drive.load_d71_bytes_writable(bytes, true)
+                } else {
+                    drive.load_d64_bytes_writable(bytes, true)
+                }
+            };
+            load(&mut drive, &image).expect("loads");
+            assert!(drive.disk().expect("a disk").directory_entries().is_empty());
+            assert_eq!(drive.flush_image(), Some(image.clone()));
+            assert!(load(&mut drive, &image[1..]).is_err(), "a wrong size");
+            assert!(drive.disk().is_some(), "the disk in the drive stays");
+        }
     }
 
     #[test]
