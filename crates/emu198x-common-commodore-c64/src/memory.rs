@@ -2,6 +2,7 @@
 
 use crate::easyflash::EasyFlash;
 use crate::freeze_cart::FreezeCart;
+use crate::pla::{self, Selected};
 use crate::prg_loader::RamAccess;
 use crate::reu::{Reu, ReuState};
 use emu198x_mos_vic_ii::VicMemory;
@@ -744,20 +745,23 @@ impl C64Memory {
     /// Ultimax mode.
     #[must_use]
     pub fn basic_visible(&self) -> bool {
-        self.hiram() && self.loram() && !self.cart_ultimax()
+        self.selected(0xA000) == Selected::Basic
     }
 
     /// Returns `true` when KERNAL ROM is visible at `$E000-$FFFF`. Hidden in
     /// Ultimax mode (the cartridge's ROMH takes `$E000`).
     #[must_use]
     pub fn kernal_visible(&self) -> bool {
-        self.hiram() && !self.cart_ultimax()
+        self.selected(0xE000) == Selected::Kernal
     }
 
     /// Returns `true` when I/O is visible at `$D000-$DFFF`.
     #[must_use]
     pub const fn is_io_visible(&self) -> bool {
-        self.charen() && (self.hiram() || self.loram())
+        matches!(
+            pla::select(self.effective_port(), false, 0xD000),
+            Selected::Io
+        )
     }
 
     /// Returns `true` when character ROM is visible to the CPU. The PLA
@@ -767,7 +771,17 @@ impl C64Memory {
     /// `c64mem.c` read table).
     #[must_use]
     pub const fn is_character_rom_visible_to_cpu(&self) -> bool {
-        !self.charen() && (self.hiram() || self.loram())
+        matches!(
+            pla::select(self.effective_port(), false, 0xD000),
+            Selected::CharacterRom
+        )
+    }
+
+    /// What the PLA puts at `addr` for a CPU read, cartridge ROM aside.
+    fn selected(&self, addr: u16) -> Selected {
+        // Only the ROMs from $A000 up depend on the cartridge.
+        let ultimax = addr >= 0xA000 && self.cart_ultimax();
+        pla::select(self.effective_port(), ultimax, addr)
     }
 
     /// CPU-visible read with ROM overlays applied.
@@ -783,12 +797,12 @@ impl C64Memory {
         match addr {
             0x0000 => self.port_ddr,
             0x0001 => self.effective_port(),
-            0xA000..=0xBFFF if self.basic_visible() => self.basic_rom[usize::from(addr - 0xA000)],
-            0xD000..=0xDFFF if self.is_character_rom_visible_to_cpu() => {
-                self.character_rom[usize::from(addr - 0xD000)]
-            }
-            0xE000..=0xFFFF if self.kernal_visible() => self.kernal_rom[usize::from(addr - 0xE000)],
-            _ => self.ram[usize::from(addr)],
+            _ => match self.selected(addr) {
+                Selected::Basic => self.basic_rom[usize::from(addr - 0xA000)],
+                Selected::CharacterRom => self.character_rom[usize::from(addr - 0xD000)],
+                Selected::Kernal => self.kernal_rom[usize::from(addr - 0xE000)],
+                Selected::Ram | Selected::Io => self.ram[usize::from(addr)],
+            },
         }
     }
 
@@ -865,9 +879,7 @@ impl C64Memory {
     /// ROM: `$1000-$1FFF` of banks 0 and 2, except in Ultimax mode.
     #[must_use]
     pub fn vic_reads_character_rom(&self, bank: u8, offset: u16) -> bool {
-        !self.cart_ultimax()
-            && matches!(bank & 0x03, 0 | 2)
-            && (0x1000..0x2000).contains(&(offset & 0x3FFF))
+        pla::vic_reads_character_rom(self.cart_ultimax(), bank, offset)
     }
 
     /// Reads one colour RAM nibble.
@@ -898,10 +910,6 @@ impl C64Memory {
 
     const fn loram(&self) -> bool {
         self.effective_port() & 0x01 != 0
-    }
-
-    const fn charen(&self) -> bool {
-        self.effective_port() & 0x04 != 0
     }
 }
 
