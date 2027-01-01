@@ -498,3 +498,65 @@ fn a_new_machine_after_a_reset_has_the_same_things_plugged_in() {
     after.run_frame();
     assert_eq!(after.ram(0x0401), 0, "RESTORE held through it does nothing");
 }
+
+/// A `.crt` image of an unbanked cartridge: its lines (0 is pulled low), and
+/// 8 KB chips of one byte each at the addresses given.
+fn crt(exrom: u8, game: u8, chips: &[(u16, u8)]) -> Vec<u8> {
+    let mut crt = b"C64 CARTRIDGE   \0\0\0\x40\x01\0\0\0".to_vec();
+    crt.extend([exrom, game]);
+    crt.resize(0x40, 0);
+    for &(address, fill) in chips {
+        crt.extend(b"CHIP\0\0\x20\x10\0\0\0\0");
+        crt.extend(address.to_be_bytes());
+        crt.extend([0x20, 0x00]);
+        crt.extend([fill; 0x2000]);
+    }
+    crt
+}
+
+#[test]
+fn the_mmu_senses_the_cartridge_lines() {
+    let mut c128 = machine(&handover_roms());
+    assert_eq!(c128.io_read(0xD505) & 0x30, 0x30);
+    for (exrom, game) in [(0, 1), (0, 0), (1, 0)] {
+        c128.cartridge_port_mut()
+            .insert_crt(&crt(exrom, game, &[(0x8000, 1), (0xE000, 2)]))
+            .expect("cartridge");
+        let sensed = exrom << 5 | game << 4;
+        assert_eq!(c128.io_read(0xD505) & 0x30, sensed);
+        assert_eq!(c128.peek(0xD505) & 0x30, sensed);
+        assert_eq!(c128.peek(0x8000), 0, "C128 mode does not map it");
+    }
+    c128.cartridge_port_mut().remove();
+    assert_eq!(c128.io_read(0xD505) & 0x30, 0x30);
+}
+
+#[test]
+fn c64_mode_maps_a_cartridge_as_the_c64_does() {
+    let mut c128 = c64_mode_machine();
+    let seen = |c128: &C128| [0x8000, 0xA000, 0xE003].map(|addr| c128.peek(addr));
+    let chips = [(0x8000, 0x11), (0xA000, 0x22)];
+    c128.cartridge_port_mut()
+        .insert_crt(&crt(0, 1, &chips[..1]))
+        .expect("8K");
+    set_port(&mut c128, 0x37);
+    assert_eq!(seen(&c128), [0x11, 0xBB, 0xEE]);
+    c128.write_8502(0x8000, 0x99);
+    set_port(&mut c128, 0x36);
+    assert_eq!(seen(&c128)[0], 0x99, "the RAM under it took the write");
+
+    c128.cartridge_port_mut()
+        .insert_crt(&crt(0, 0, &chips))
+        .expect("16K");
+    set_port(&mut c128, 0x37);
+    assert_eq!(seen(&c128), [0x11, 0x22, 0xEE]);
+    assert!(c128.memory.is_character_rom(0x1000));
+
+    c128.cartridge_port_mut()
+        .insert_crt(&crt(1, 0, &[(0x8000, 0x11), (0xE000, 0x33)]))
+        .expect("Ultimax");
+    set_port(&mut c128, 0x30);
+    assert_eq!(seen(&c128), [0x11, 0x00, 0x33]);
+    assert!(!c128.memory.is_character_rom(0x1000));
+    assert_eq!(c128.memory.read_vram(0x3000), 0x33, "the VIC sees ROMH");
+}

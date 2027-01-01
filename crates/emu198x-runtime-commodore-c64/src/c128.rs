@@ -8,20 +8,20 @@
 //! ([`C64FamilyRuntime::set_alternate_screen`]).
 //!
 //! Its disk drives are the C64's, on the same serial bus and in the same media
-//! slots. The hooks for the C64's tape deck, cartridges and user port keep
-//! their defaults: no transport, no loaders.
+//! slots, and its cartridge slot takes the C64's cartridges. The hooks for the
+//! C64's tape deck and user port keep their defaults: no transport, no loaders.
 
 use crate::boards::C128;
 use emu198x_common_commodore_c64::timing::C64Timing;
-use emu198x_common_commodore_c64::{ControlPorts, KeyboardMatrix};
+use emu198x_common_commodore_c64::{CartridgePortState, ControlPorts, KeyboardMatrix};
 use emu198x_common_commodore_c128::{C64Mode, C128Roms, RomError};
 use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
 use emu198x_mos_cia_6526::Cia6526;
 use emu198x_mos_vic_ii::Vic;
 use emu198x_shell::{
-    FirmwareSet, FirmwareSource, InputEvent, MachineError, MachineProfile, MediaImage, QueryError,
-    RomConvention,
+    FirmwareSet, FirmwareSource, InputEvent, MachineError, MachineProfile, MediaImage, MediaKind,
+    QueryError, RomConvention,
 };
 use serde_json::json;
 
@@ -32,6 +32,7 @@ use crate::variants::{C64FamilyMachine, C64FamilyModel};
 const KERNAL_ROM_SIZE: usize = 0x4000;
 const BASIC_HALF_ROM_SIZE: usize = 0x4000;
 const CHARACTER_ROM_SIZE: usize = 0x2000;
+const CARTRIDGE_SLOT: &str = "cartridge-1";
 
 /// The Commodore 128 runtime.
 pub type C128Runtime = C64FamilyRuntime<C128>;
@@ -260,16 +261,17 @@ impl C64FamilyMachine for C128 {
         self.restore_snapshot_state(snapshot)
     }
 
-    /// The machine's C64 mode, then its control ports. Saves before version 30
-    /// have no ports and those before version 29 no C64 mode either, though
+    /// The machine's C64 mode, its control ports, then its cartridge port.
+    /// Saves before version 31 have no cartridge port, those before version 30
+    /// no control ports and those before version 29 no C64 mode either, though
     /// from version 28 they have the extras, left empty.
     fn snapshot_extras(&self) -> Option<Vec<u8>> {
-        let extras = (self.c64_mode(), self.port_state());
+        let extras = (self.c64_mode(), self.port_state(), self.cartridge_state());
         Some(postcard::to_allocvec(&extras).expect("they always encode"))
     }
 
     fn extras_version() -> u32 {
-        crate::snapshot::C128_PORTS_VERSION
+        crate::snapshot::C128_CARTRIDGE_VERSION
     }
 
     fn restore_snapshot_with_extras(
@@ -282,9 +284,15 @@ impl C64FamilyMachine for C128 {
             [] => (C64Mode::default(), extras),
             _ => postcard::take_from_bytes(extras).map_err(|reason| reason.to_string())?,
         };
-        let ports = match rest {
-            [] => None,
-            _ => Some(postcard::from_bytes(rest).map_err(|reason| reason.to_string())?),
+        let (ports, rest) = match rest {
+            [] => (None, rest),
+            _ => postcard::take_from_bytes(rest)
+                .map(|(ports, rest)| (Some(ports), rest))
+                .map_err(|reason| reason.to_string())?,
+        };
+        let cartridge = match rest {
+            [] => CartridgePortState::default(),
+            _ => postcard::from_bytes(rest).map_err(|reason| reason.to_string())?,
         };
         let c64_mode = saved.or_roms_of(self.c64_mode());
         let mut restored = self.clone();
@@ -293,6 +301,7 @@ impl C64FamilyMachine for C128 {
             .set_c64_mode(c64_mode)
             .map_err(|reason| reason.to_string())?;
         restored.set_port_state(ports);
+        restored.set_cartridge_state(cartridge)?;
         *self = restored;
         Ok(())
     }
@@ -304,6 +313,14 @@ impl C64FamilyMachine for C128 {
         self.keep_keys(previous);
         self.set_c64_mode(previous.c64_mode().after_reset())
             .expect("the ROMs were fitted before");
+    }
+
+    /// The cartridge stays in its slot, started afresh.
+    fn reattach_after_reset(runtime: &mut C128Runtime) -> Result<(), MachineError> {
+        let Some(image) = runtime.cartridge_image_bytes().map(<[u8]>::to_vec) else {
+            return Ok(());
+        };
+        insert_cartridge(runtime.machine_mut(), &image)
     }
 
     fn had_no_drives(extras: Option<&[u8]>) -> bool {
@@ -327,10 +344,23 @@ impl C64FamilyMachine for C128 {
         image: &MediaImage<'_>,
     ) -> Result<(), MachineError> {
         let slot = image.slot.as_ref();
+        if slot == CARTRIDGE_SLOT {
+            if image.kind != MediaKind::Cartridge {
+                return Err(MachineError::UnsupportedMediaKind { kind: image.kind });
+            }
+            insert_cartridge(runtime.machine_mut(), image.bytes)?;
+            runtime.set_cartridge_image(Some(image.bytes.to_vec()));
+            return Ok(());
+        }
         runtime.load_drive_image(drive_in_slot(slot)?, image)
     }
 
     fn eject_media_slot(runtime: &mut C128Runtime, slot: &str) -> Result<(), MachineError> {
+        if slot == CARTRIDGE_SLOT {
+            runtime.machine_mut().cartridge_port_mut().remove();
+            runtime.set_cartridge_image(None);
+            return Ok(());
+        }
         runtime.eject_drive(drive_in_slot(slot)?)
     }
 
@@ -400,7 +430,18 @@ fn c64_mode_roms(firmware: &FirmwareSet<'_>) -> Result<Option<C64Mode>, MachineE
         })
 }
 
-/// The serial device a media slot names. The C128 has no other slots.
+/// Plug a C64 cartridge in. The machine starts it at its next reset.
+fn insert_cartridge(machine: &mut C128, image: &[u8]) -> Result<(), MachineError> {
+    machine
+        .cartridge_port_mut()
+        .insert_crt(image)
+        .map_err(|reason| MachineError::InvalidMedia {
+            slot: CARTRIDGE_SLOT.to_owned(),
+            reason,
+        })
+}
+
+/// The serial device a media slot names.
 fn drive_in_slot(slot: &str) -> Result<u8, MachineError> {
     drive_slot_device(slot).ok_or_else(|| MachineError::UnknownMediaSlot {
         slot: slot.to_owned(),
@@ -437,6 +478,10 @@ pub(crate) fn apply_c128_input_event(machine: &mut C128, event: &InputEvent) {
         machine.keyboard_mut().set_shift_lock(*pressed);
     } else if name.eq_ignore_ascii_case("restore") {
         machine.set_restore(*pressed);
+    } else if name.eq_ignore_ascii_case("freeze") {
+        if *pressed {
+            machine.cartridge_port_mut().press_freeze();
+        }
     } else if is_40_80_key(name) {
         machine.set_80_column_key(*pressed);
     }

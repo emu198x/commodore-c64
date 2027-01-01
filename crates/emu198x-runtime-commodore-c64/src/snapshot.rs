@@ -137,9 +137,12 @@ pub(crate) const EXTRAS_VERSION: u32 = 28;
 /// whether it is in it, and the C64's ROMs. An earlier C128 save is in C128
 /// mode.
 ///
-/// Version 30 adds its control ports and the paddle conversion in progress.
-/// Every C128 save uses it. An earlier one has nothing plugged in.
-pub(crate) const C128_PORTS_VERSION: u32 = 30;
+/// Version 30 adds its control ports and the paddle conversion in progress. An
+/// earlier one has nothing plugged in.
+///
+/// Version 31 adds its cartridge port. Every C128 save uses it. An earlier one
+/// has no cartridge.
+pub(crate) const C128_CARTRIDGE_VERSION: u32 = 31;
 
 /// How version 28 encodes having no transfer in progress.
 const NO_TRANSFER: [u8; 3] = [0; 3];
@@ -248,8 +251,10 @@ pub(crate) fn decode<M: C64FamilyMachine>(
         .map_err(decode_failed)?;
     debug_assert_eq!(snapshot.version, version);
     let (adapter, extras) = match version {
-        EXTRAS_VERSION..=C128_PORTS_VERSION => postcard::take_from_bytes::<Option<Adapter>>(rest)
-            .map(|(adapter, extras)| (adapter, Some(extras.to_vec()))),
+        EXTRAS_VERSION..=C128_CARTRIDGE_VERSION => {
+            postcard::take_from_bytes::<Option<Adapter>>(rest)
+                .map(|(adapter, extras)| (adapter, Some(extras.to_vec())))
+        }
         PADDLE_VERSION => postcard::take_from_bytes::<Option<Adapter>>(rest)
             .map(|(adapter, extras)| (adapter, Some([extras, &NO_TRANSFER].concat()))),
         ADAPTER_VERSION => postcard::from_bytes(rest).map(|adapter| (Some(adapter), None)),

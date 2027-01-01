@@ -56,6 +56,8 @@ pub(crate) enum Target {
     C64Basic(u16),
     /// The C64's KERNAL at `$E000-$FFFF`, in C64 mode.
     C64Kernal(u16),
+    /// A C64 cartridge's ROM, in C64 mode, by the byte it answers with.
+    Cartridge(u8),
 }
 
 /// A write to the MMU that the machine has to act on.
@@ -116,8 +118,9 @@ impl Mmu {
     /// Read a register, as at `$D500 + reg`.
     pub(crate) fn read(&self, reg: u8) -> u8 {
         match reg {
-            // MCR: bit 7 is the 40/80 key (1 = up), bits 4-5 the cartridge's
-            // GAME and EXROM lines, high with no cartridge.
+            // MCR: bit 7 is the 40/80 key (1 = up), bits 4-5 the cartridge
+            // port's GAME and EXROM lines. They are high with no cartridge,
+            // and the machine clears them for one (`mmu_read`).
             5 => (self.regs[5] & 0x0F) | 0x30 | if self.key_80_columns { 0 } else { 0x80 },
             // The high halves of P0H and P1H are not implemented.
             8 | 10 => self.regs[usize::from(reg)] | 0xF0,

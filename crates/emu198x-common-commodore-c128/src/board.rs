@@ -63,6 +63,18 @@ impl<B: Board> C128Core<B> {
     pub fn set_port_state(&mut self, state: Option<PortState>) {
         self.inner.set_port_state(state)
     }
+    /// Forward the `C128::cartridge_state` operation.
+    pub fn cartridge_state(&self) -> CartridgePortState {
+        self.inner.cartridge_state()
+    }
+    /// Forward the `C128::set_cartridge_state` operation.
+    pub fn set_cartridge_state(&mut self, state: CartridgePortState) -> Result<(), String> {
+        self.inner.set_cartridge_state(state)
+    }
+    /// Forward the `C128::cartridge_port_mut` operation.
+    pub fn cartridge_port_mut(&mut self) -> &mut CartridgePort {
+        self.inner.cartridge_port_mut()
+    }
     /// Forward the `C128::control_ports_mut` operation.
     pub fn control_ports_mut(&mut self) -> &mut ControlPorts {
         self.inner.control_ports_mut()

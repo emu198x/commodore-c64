@@ -18,10 +18,14 @@
 //! The control ports are wired as the C64's are, in both modes, and so is
 //! RESTORE, which pulls the 8502's NMI line.
 //!
+//! The cartridge port takes the C64's cartridges. One pulls `/EXROM` or
+//! `/GAME` low, the Z80's BIOS sees that in the MMU as it starts, and it goes
+//! to C64 mode, where the PLA maps the cartridge as on a C64.
+//!
 //! The reference is VICE (`src/c128`, `src/vdc`), with the Commodore
 //! C-128/C128D Service Manual (1987) for C64 mode. Not modelled yet: 2 MHz
 //! mode (`$D030` bit 0 is held but the 8502 stays at 1 MHz), fast serial, the
-//! datasette and cartridges.
+//! datasette and the C128's own function ROMs, internal or on a cartridge.
 
 mod c64_mode;
 mod mmu;
@@ -32,7 +36,8 @@ use emu198x_common_commodore_c64::KeyboardMatrix;
 use emu198x_common_commodore_c64::pla::{self, Selected};
 use emu198x_common_commodore_c64::prg_loader::{self, RamAccess};
 use emu198x_common_commodore_c64::{
-    C64Timing, ControlPorts, PotConversion, TIMING_NTSC_BREADBIN, TIMING_PAL_BREADBIN,
+    C64Timing, CartridgePort, CartridgePortState, ControlPorts, PotConversion,
+    TIMING_NTSC_BREADBIN, TIMING_PAL_BREADBIN,
 };
 use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
@@ -141,6 +146,9 @@ struct Memory {
     /// share. See [`C128::c64_mode`].
     #[serde(skip)]
     c64_mode: C64Mode,
+    /// Left out in the same way. See [`C128::cartridge_state`].
+    #[serde(skip)]
+    cartridge: CartridgePort,
 }
 
 impl Memory {
@@ -186,14 +194,24 @@ impl VicMemory for Memory {
         if self.is_character_rom(addr) {
             return self.char_rom(addr);
         }
+        if self.c64_mode.active()
+            && let Some(byte) = self.cartridge.vic_read(addr & 0x3FFF)
+        {
+            return byte;
+        }
         self.ram[((self.vic_ram_bank as usize) << 16) | usize::from(addr)]
     }
 
     /// The character ROM shows at `$1000-$1FFF` of VIC banks 0 and 2, unless
-    /// port bit 2 hides it. That bit has no say in C64 mode.
+    /// port bit 2 hides it. That bit has no say in C64 mode, but an Ultimax
+    /// cartridge has.
     fn is_character_rom(&self, addr: u16) -> bool {
         if self.c64_mode.active() {
-            return pla::vic_reads_character_rom(false, (addr >> 14) as u8, addr);
+            return pla::vic_reads_character_rom(
+                self.cartridge.ultimax(),
+                (addr >> 14) as u8,
+                addr,
+            );
         }
         self.port_pins() & 0x04 == 0 && addr & 0x7000 == 0x1000
     }
@@ -270,6 +288,7 @@ impl C128 {
             port_data: 0,
             vic_ram_bank: 0,
             c64_mode: C64Mode::default(),
+            cartridge: CartridgePort::default(),
         };
         let timing = model.timing();
         let mut cia1 = Cia6526::new_with_tod(timing.cia_tod_divider);
@@ -349,6 +368,29 @@ impl C128 {
             }
         });
         self.refresh_keyboard_scan();
+    }
+
+    /// The cartridge port's state, with the cartridge in it. A serialised
+    /// machine does not include this, so a save has to carry it as well.
+    #[must_use]
+    pub fn cartridge_state(&self) -> CartridgePortState {
+        self.memory.cartridge.state()
+    }
+
+    /// Put back a saved [`Self::cartridge_state`].
+    ///
+    /// # Errors
+    ///
+    /// A cartridge ROM bank of the wrong size.
+    pub fn set_cartridge_state(&mut self, state: CartridgePortState) -> Result<(), String> {
+        self.memory.cartridge = CartridgePort::from_state(state)?;
+        Ok(())
+    }
+
+    /// The cartridge port. The machine looks for a C64 cartridge only as it
+    /// starts, so reset it after plugging one in.
+    pub fn cartridge_port_mut(&mut self) -> &mut CartridgePort {
+        &mut self.memory.cartridge
     }
 
     /// What is plugged into the control ports.
@@ -643,7 +685,7 @@ impl C128 {
         let irq = self.vic.irq || self.cia1.irq;
         if self.mmu.cpu_8502() {
             self.cpu.irq = irq;
-            self.cpu.nmi = self.cia2.irq || self.restore_nmi;
+            self.cpu.nmi = self.cia2.irq || self.restore_nmi || self.memory.cartridge.nmi();
             self.cpu.rdy = !self.vic.ba_low || !self.cpu.rw;
             if self.cpu.rdy {
                 if self.cpu.rw {
@@ -670,6 +712,7 @@ impl C128 {
             .light_pen_line_low(&self.keyboard, &self.cia1);
         self.vic.set_light_pen_line(low);
         self.sid.tick();
+        self.memory.cartridge.tick();
         if self.vic.take_frame_complete() {
             self.frame_count += 1;
             self.port_state.ports.start_mouse_frame();
@@ -760,7 +803,11 @@ impl C128 {
         if !self.memory.c64_mode.active() {
             return self.mmu.target_8502(addr);
         }
-        match pla::select(self.memory.port_pins(), false, addr) {
+        let port = self.memory.port_pins();
+        if let Some(byte) = self.memory.cartridge.rom_read(addr, port) {
+            return Target::Cartridge(byte);
+        }
+        match pla::select(port, self.memory.cartridge.ultimax(), addr) {
             Selected::Ram => Target::Ram(self.mmu.ram_address(addr)),
             Selected::Basic => Target::C64Basic(addr - 0xA000),
             Selected::CharacterRom => Target::CharRom(addr - 0xD000),
@@ -787,6 +834,10 @@ impl C128 {
             1 => self.memory.port_data = value,
             _ => {}
         }
+        if self.memory.c64_mode.active() {
+            let port = self.memory.port_pins();
+            self.memory.cartridge.rom_write(addr, port, value);
+        }
         match self.target_8502(addr) {
             Target::Io => self.io_write(addr, value),
             Target::MmuMirror(index) => self.mmu.write_mirror(index, value),
@@ -810,6 +861,7 @@ impl C128 {
             Target::MmuMirror(index) => self.mmu.read_mirror(index),
             Target::C64Basic(offset) => memory.c64_mode.basic(offset),
             Target::C64Kernal(offset) => memory.c64_mode.kernal(offset),
+            Target::Cartridge(byte) => byte,
             Target::FunctionRom | Target::Io => 0xFF,
         }
     }
@@ -829,18 +881,36 @@ impl C128 {
     }
 
     /// Whether nothing answers at `addr` in C64 mode: the MMU's registers have
-    /// gone, and no cartridge or second SID is plugged in. The CPU then reads
-    /// the byte the VIC fetched in the Phi1 half of this cycle, as on a C64.
+    /// gone, no second SID is fitted, and the cartridge, if there is one, has
+    /// not answered. The CPU then reads the byte the VIC fetched in the Phi1
+    /// half of this cycle, as on a C64.
     fn c64_mode_open_bus(&self, addr: u16) -> bool {
         self.memory.c64_mode.active() && matches!(addr >> 8, 0xD5 | 0xD7 | 0xDE | 0xDF)
     }
 
+    /// An MMU register. MCR bits 4 and 5 are the cartridge port's `/GAME` and
+    /// `/EXROM` lines, which read 0 while a C64 cartridge pulls them low.
+    fn mmu_read(&self, addr: u16) -> u8 {
+        let reg = (addr & 0xFF) as u8;
+        let value = self.mmu.read(reg);
+        if reg != 5 {
+            return value;
+        }
+        let (exrom, game) = self.memory.cartridge.lines();
+        value & !(u8::from(game) << 4 | u8::from(exrom) << 5)
+    }
+
     fn io_read(&mut self, addr: u16) -> u8 {
+        if addr >= 0xDE00
+            && let Some(byte) = self.memory.cartridge.io_read(addr)
+        {
+            return byte;
+        }
         match addr {
             _ if self.c64_mode_open_bus(addr) => self.vic.phi1_data(),
             0xD000..=0xD3FF => self.vic.read((addr & 0x3F) as u8),
             0xD400..=0xD4FF => self.sid.cpu_read((addr & 0x1F) as u8),
-            0xD500..=0xD5FF => self.mmu.read((addr & 0xFF) as u8),
+            0xD500..=0xD5FF => self.mmu_read(addr),
             0xD600..=0xD6FF => self.vdc.read(addr),
             0xD800..=0xDBFF => self.colour_read(addr),
             0xDC00..=0xDCFF => {
@@ -861,10 +931,15 @@ impl C128 {
     }
 
     fn io_peek(&self, addr: u16) -> u8 {
+        if addr >= 0xDE00
+            && let Some(byte) = self.memory.cartridge.io_read(addr)
+        {
+            return byte;
+        }
         match addr {
             _ if self.c64_mode_open_bus(addr) => self.vic.phi1_data(),
             0xD000..=0xD3FF => self.vic.peek((addr & 0x3F) as u8),
-            0xD500..=0xD5FF => self.mmu.read((addr & 0xFF) as u8),
+            0xD500..=0xD5FF => self.mmu_read(addr),
             0xD600..=0xD6FF => self.vdc.peek(addr),
             0xD800..=0xDBFF => self.colour_read(addr),
             _ => 0xFF,
@@ -880,6 +955,7 @@ impl C128 {
 
     fn io_write(&mut self, addr: u16, value: u8) {
         match addr {
+            0xDE00..=0xDFFF => self.memory.cartridge.io_write(addr, value),
             _ if self.c64_mode_open_bus(addr) => {}
             0xD000..=0xD3FF => self.vic.write((addr & 0x3F) as u8, value),
             0xD400..=0xD4FF => self.sid.write((addr & 0x1F) as u8, value),
