@@ -435,114 +435,109 @@ pub(crate) fn c64_extra_query(
     Ok(Some(value))
 }
 
+/// What `$body` gives for the 1541 or 1571 on device 8, as JSON, or `None` with
+/// neither there. The two drives are alike in everything the queries read.
+macro_rules! drive8 {
+    ($machine:expr, |$drive:ident| $body:expr) => {
+        $machine
+            .drive8()
+            .map(|$drive| json!($body))
+            .or_else(|| $machine.drive8_as_1571().map(|$drive| json!($body)))
+    };
+}
+
 /// Answer one of [`DRIVE_QUERY_PATHS`], or `Ok(None)` for any other.
 pub(crate) fn drive_query<M: C64FamilyMachine>(
     machine: &C64FamilyRuntime<M>,
     path: &str,
 ) -> Result<Option<serde_json::Value>, QueryError> {
     let value = match path {
-        "drive8.attached" => json!(machine.drive8().is_some()),
-        "drive8.cpu.addr" => json!(machine.drive8().map(|drive| drive.cpu().addr)),
-        "drive8.cpu.cycles" => json!(machine.drive8().map(|drive| drive.cycles())),
-        "drive8.cpu.data" => json!(machine.drive8().map(|drive| drive.cpu().data)),
+        "drive8.attached" => json!(drive8!(machine, |_drive| true).is_some()),
+        "drive8.cpu.addr" => json!(drive8!(machine, |drive| drive.cpu().addr)),
+        "drive8.cpu.cycles" => json!(drive8!(machine, |drive| drive.cycles())),
+        "drive8.cpu.data" => json!(drive8!(machine, |drive| drive.cpu().data)),
         "drive8.cpu.instruction_complete" => {
-            json!(
-                machine
-                    .drive8()
-                    .map(|drive| drive.cpu().instruction_complete())
-            )
+            json!(drive8!(machine, |drive| drive.cpu().instruction_complete()))
         }
-        "drive8.cpu.p" => json!(machine.drive8().map(|drive| drive.cpu().regs.p)),
-        "drive8.cpu.pc" => json!(machine.drive8().map(|drive| drive.cpu().regs.pc)),
-        "drive8.cpu.rw" => json!(machine.drive8().map(|drive| drive.cpu().rw)),
-        "drive8.cpu.sp" => json!(machine.drive8().map(|drive| drive.cpu().regs.sp)),
-        "drive8.cpu.sync" => json!(machine.drive8().map(|drive| drive.cpu().sync)),
-        "drive8.cpu.x" => json!(machine.drive8().map(|drive| drive.cpu().regs.x)),
-        "drive8.cpu.y" => json!(machine.drive8().map(|drive| drive.cpu().regs.y)),
-        "drive8.via1.irq" => json!(machine.drive8().map(|drive| drive.via1().irq)),
-        "drive8.via1.ca1" => json!(machine.drive8().map(|drive| drive.via1().ca1)),
-        "drive8.via1.pa" => json!(machine.drive8().map(|drive| drive.via1().pa)),
-        "drive8.via1.pb" => json!(machine.drive8().map(|drive| drive.via1().pb)),
-        "drive8.via1.ora" => json!(machine.drive8().map(|drive| drive.via1().ora())),
-        "drive8.via1.orb" => json!(machine.drive8().map(|drive| drive.via1().orb())),
+        "drive8.cpu.p" => json!(drive8!(machine, |drive| drive.cpu().regs.p)),
+        "drive8.cpu.pc" => json!(drive8!(machine, |drive| drive.cpu().regs.pc)),
+        "drive8.cpu.rw" => json!(drive8!(machine, |drive| drive.cpu().rw)),
+        "drive8.cpu.sp" => json!(drive8!(machine, |drive| drive.cpu().regs.sp)),
+        "drive8.cpu.sync" => json!(drive8!(machine, |drive| drive.cpu().sync)),
+        "drive8.cpu.x" => json!(drive8!(machine, |drive| drive.cpu().regs.x)),
+        "drive8.cpu.y" => json!(drive8!(machine, |drive| drive.cpu().regs.y)),
+        "drive8.via1.irq" => json!(drive8!(machine, |drive| drive.via1().irq)),
+        "drive8.via1.ca1" => json!(drive8!(machine, |drive| drive.via1().ca1)),
+        "drive8.via1.pa" => json!(drive8!(machine, |drive| drive.via1().pa)),
+        "drive8.via1.pb" => json!(drive8!(machine, |drive| drive.via1().pb)),
+        "drive8.via1.ora" => json!(drive8!(machine, |drive| drive.via1().ora())),
+        "drive8.via1.orb" => json!(drive8!(machine, |drive| drive.via1().orb())),
         "drive8.via1.ddra" => {
-            json!(machine.drive8().map(|drive| drive.via1().ddra()))
+            json!(drive8!(machine, |drive| drive.via1().ddra()))
         }
         "drive8.via1.ddrb" => {
-            json!(machine.drive8().map(|drive| drive.via1().ddrb()))
+            json!(drive8!(machine, |drive| drive.via1().ddrb()))
         }
-        "drive8.via1.acr" => json!(machine.drive8().map(|drive| drive.via1().peek(0x0B))),
-        "drive8.via1.pcr" => json!(machine.drive8().map(|drive| drive.via1().peek(0x0C))),
-        "drive8.via1.t1_counter" => json!(machine.drive8().map(|drive| {
+        "drive8.via1.acr" => json!(drive8!(machine, |drive| drive.via1().peek(0x0B))),
+        "drive8.via1.pcr" => json!(drive8!(machine, |drive| drive.via1().peek(0x0C))),
+        "drive8.via1.t1_counter" => json!(drive8!(machine, |drive| {
             u16::from(drive.via1().peek(0x04)) | (u16::from(drive.via1().peek(0x05)) << 8)
         })),
-        "drive8.via1.t1_latch" => json!(machine.drive8().map(|drive| {
+        "drive8.via1.t1_latch" => json!(drive8!(machine, |drive| {
             u16::from(drive.via1().peek(0x06)) | (u16::from(drive.via1().peek(0x07)) << 8)
         })),
-        "drive8.via2.irq" => json!(machine.drive8().map(|drive| drive.via2().irq)),
-        "drive8.via2.ca1" => json!(machine.drive8().map(|drive| drive.via2().ca1)),
-        "drive8.via2.pa" => json!(machine.drive8().map(|drive| drive.via2().pa)),
-        "drive8.via2.pb" => json!(machine.drive8().map(|drive| drive.via2().pb)),
-        "drive8.via2.ora" => json!(machine.drive8().map(|drive| drive.via2().ora())),
-        "drive8.via2.orb" => json!(machine.drive8().map(|drive| drive.via2().orb())),
+        "drive8.via2.irq" => json!(drive8!(machine, |drive| drive.via2().irq)),
+        "drive8.via2.ca1" => json!(drive8!(machine, |drive| drive.via2().ca1)),
+        "drive8.via2.pa" => json!(drive8!(machine, |drive| drive.via2().pa)),
+        "drive8.via2.pb" => json!(drive8!(machine, |drive| drive.via2().pb)),
+        "drive8.via2.ora" => json!(drive8!(machine, |drive| drive.via2().ora())),
+        "drive8.via2.orb" => json!(drive8!(machine, |drive| drive.via2().orb())),
         "drive8.via2.ddra" => {
-            json!(machine.drive8().map(|drive| drive.via2().ddra()))
+            json!(drive8!(machine, |drive| drive.via2().ddra()))
         }
         "drive8.via2.ddrb" => {
-            json!(machine.drive8().map(|drive| drive.via2().ddrb()))
+            json!(drive8!(machine, |drive| drive.via2().ddrb()))
         }
-        "drive8.via2.acr" => json!(machine.drive8().map(|drive| drive.via2().peek(0x0B))),
-        "drive8.via2.pcr" => json!(machine.drive8().map(|drive| drive.via2().peek(0x0C))),
-        "drive8.gcr_read" => json!(machine.drive8().map(|drive| drive.gcr_read())),
-        "drive8.byte_ready" => json!(machine.drive8().map(|drive| drive.byte_ready())),
+        "drive8.via2.acr" => json!(drive8!(machine, |drive| drive.via2().peek(0x0B))),
+        "drive8.via2.pcr" => json!(drive8!(machine, |drive| drive.via2().peek(0x0C))),
+        "drive8.gcr_read" => json!(drive8!(machine, |drive| drive.gcr_read())),
+        "drive8.byte_ready" => json!(drive8!(machine, |drive| drive.byte_ready())),
         "drive8.byte_ready_events" => {
-            json!(machine.drive8().map(|drive| drive.byte_ready_event_count()))
+            json!(drive8!(machine, |drive| drive.byte_ready_event_count()))
         }
         "drive8.sync_detected" => {
-            json!(machine.drive8().map(|drive| drive.sync_detected()))
+            json!(drive8!(machine, |drive| drive.sync_detected()))
         }
         "drive8.sync_events" => {
-            json!(machine.drive8().map(|drive| drive.sync_event_count()))
+            json!(drive8!(machine, |drive| drive.sync_event_count()))
         }
-        "drive8.motor_on" => json!(machine.drive8().map(|drive| drive.motor_on())),
+        "drive8.motor_on" => json!(drive8!(machine, |drive| drive.motor_on())),
         "drive8.activity_led" => {
-            json!(machine.drive8().map(|drive| drive.activity_led()))
+            json!(drive8!(machine, |drive| drive.activity_led()))
         }
         "drive8.head_position" => {
-            json!(machine.drive8().map(|drive| drive.head_position()))
+            json!(drive8!(machine, |drive| drive.head_position()))
         }
         "drive8.density_code" => {
-            json!(machine.drive8().map(|drive| drive.density_code()))
+            json!(drive8!(machine, |drive| drive.density_code()))
         }
         "drive8.disk.inserted" => {
-            json!(machine.drive8().is_some_and(|drive| drive.disk_inserted()))
+            json!(drive8!(machine, |drive| drive.disk_inserted()).unwrap_or(json!(false)))
         }
-        "drive8.disk.name" => json!(
-            machine
-                .drive8()
-                .and_then(|drive| drive.disk())
-                .map(|disk| disk.disk_name())
-        ),
-        "drive8.disk.id" => json!(
-            machine
-                .drive8()
-                .and_then(|drive| drive.disk())
-                .map(|disk| disk.disk_id())
-        ),
-        "drive8.disk.write_protected" => json!(
-            machine
-                .drive8()
-                .and_then(|drive| drive.disk())
-                .map(|disk| disk.write_protected())
-        ),
-        "drive8.disk.directory" => json!(
-            machine
-                .drive8()
-                .and_then(|drive| drive.disk())
-                .map(|disk| disk.directory_entries())
-        ),
+        "drive8.disk.name" => json!(drive8!(machine, |drive| drive
+            .disk()
+            .map(|disk| disk.disk_name()))),
+        "drive8.disk.id" => json!(drive8!(machine, |drive| drive
+            .disk()
+            .map(|disk| disk.disk_id()))),
+        "drive8.disk.write_protected" => json!(drive8!(machine, |drive| drive
+            .disk()
+            .map(|disk| disk.write_protected()))),
+        "drive8.disk.directory" => json!(drive8!(machine, |drive| drive
+            .disk()
+            .map(|disk| disk.directory_entries()))),
         "drive8.trace.recent_writes" => {
-            json!(machine.drive8().map(|drive| drive.recent_io_writes()))
+            json!(drive8!(machine, |drive| drive.recent_io_writes()))
         }
         "iec.cpu_port" => json!(machine.iec_bus().cpu_port()),
         "iec.drive_port" => json!(machine.iec_bus().drive_port()),
@@ -551,11 +546,8 @@ pub(crate) fn drive_query<M: C64FamilyMachine>(
             let addr = parse_hex_u16(suffix).ok_or_else(|| QueryError::UnknownPath {
                 path: path.to_owned(),
             })?;
-            json!(
-                machine
-                    .drive8()
-                    .map(|drive| drive.peek_with_iec_bus(addr, machine.iec_bus()))
-            )
+            json!(drive8!(machine, |drive| drive
+                .peek_with_iec_bus(addr, machine.iec_bus())))
         }
         _ => return Ok(None),
     };
