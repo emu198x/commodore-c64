@@ -160,6 +160,10 @@ pub trait C64FamilyMachine: Sized + 'static {
     fn keyboard_mut(&mut self) -> &mut KeyboardMatrix;
     /// What is plugged into the two control ports.
     fn control_ports_mut(&mut self) -> &mut ControlPorts;
+    /// Plug in a GeoRAM of this many KiB with its RAM clear, or unplug it.
+    fn set_georam(&mut self, size_kb: Option<usize>);
+    /// Plug in a 17xx REU of this many KiB with its RAM clear, or unplug it.
+    fn set_reu(&mut self, size_kb: Option<usize>);
     /// Apply one host input event.
     fn apply_input_event(&mut self, event: &InputEvent);
     /// The machine's snapshot state.
@@ -179,6 +183,11 @@ pub trait C64FamilyMachine: Sized + 'static {
     /// [`Self::snapshot_extras`].
     fn extras_version() -> u32 {
         crate::snapshot::EXTRAS_VERSION
+    }
+    /// The save version that carries this machine's extras as they are now, when
+    /// they hold something [`Self::extras_version`] has no place for.
+    fn newer_extras_version(&self) -> Option<u32> {
+        None
     }
     /// Restore the machine from snapshot state and its
     /// [`Self::snapshot_extras`].
@@ -506,6 +515,20 @@ impl C64FamilyMachine for C64 {
 
     fn control_ports_mut(&mut self) -> &mut ControlPorts {
         Self::control_ports_mut(self)
+    }
+
+    fn set_georam(&mut self, size_kb: Option<usize>) {
+        match size_kb {
+            Some(kb) => self.attach_georam(kb),
+            None => self.detach_georam(),
+        }
+    }
+
+    fn set_reu(&mut self, size_kb: Option<usize>) {
+        match size_kb {
+            Some(kb) => self.attach_reu(kb),
+            None => self.detach_reu(),
+        }
     }
 
     fn apply_input_event(&mut self, event: &InputEvent) {

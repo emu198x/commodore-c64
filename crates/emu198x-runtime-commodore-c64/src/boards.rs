@@ -1019,6 +1019,18 @@ impl C128 {
             Self::Ntsc(m) => m.set_internal_rom(rom),
         }
     }
+    pub fn expansion_ram(&self) -> &ExpansionRam {
+        match self {
+            Self::Pal(m) => m.expansion_ram(),
+            Self::Ntsc(m) => m.expansion_ram(),
+        }
+    }
+    pub fn expansion_ram_mut(&mut self) -> &mut ExpansionRam {
+        match self {
+            Self::Pal(m) => m.expansion_ram_mut(),
+            Self::Ntsc(m) => m.expansion_ram_mut(),
+        }
+    }
     pub fn set_c128_cartridge(&mut self, cartridge: Option<C128Cartridge>) {
         match self {
             Self::Pal(m) => m.set_c128_cartridge(cartridge),
