@@ -473,7 +473,7 @@ impl C64 {
     /// Run the SuperCPU through one C64 cycle in place of the 6510.
     pub(super) fn tick_supercpu(&mut self, mut scpu: Box<SuperCpu>) -> Box<SuperCpu> {
         scpu.cpu.irq = self.vic.irq || self.cia1.irq || self.reu_irq();
-        scpu.cpu.nmi = self.cia2.irq || self.restore_nmi || self.memory.freeze_cart_nmi();
+        scpu.cpu.nmi = self.cia2.irq || self.restore_nmi || self.memory.cartridge.nmi();
         // The C64 bus cycle this tick offers, unless the VIC-II has it.
         let mut bus_free = !self.vic.ba_low;
 

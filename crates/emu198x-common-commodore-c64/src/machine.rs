@@ -7,16 +7,12 @@ use emu198x_mos_6502::M6502;
 use emu198x_mos_cia_6526::Cia6526;
 use emu198x_mos_sid_6581::{AudioControls, Sid6581, SidChannel};
 use emu198x_mos_vic_ii::{Vic, VicModel, VicPhi2Bus};
-use format198x_commodore_c64_crt::{CrtCartridge, parse as parse_crt};
 use format198x_commodore_c64_tap::{TapParseError, TapSystem, TapVideo, encode_tap, parse_tap};
 
-use crate::action_replay::ActionReplay;
 use crate::config::{C64Config, C64Model};
 use crate::control_ports::ControlPorts;
-use crate::final_cartridge3::FinalCartridge3;
-use crate::freeze_cart::FreezeCart;
 use crate::keyboard::KeyboardMatrix;
-use crate::memory::{C64Memory, C64MemorySnapshot, CartBankPair, CartBanking, MemoryInitError};
+use crate::memory::{C64Memory, C64MemorySnapshot, MemoryInitError};
 use crate::pots::PotConversion;
 use crate::reu::{DmaAccess, Reu, Stage};
 
@@ -150,168 +146,6 @@ pub struct C64Extras {
     reu_ba_low: u8,
     /// The REU transfer in progress.
     reu_transfer: Option<Stage>,
-}
-
-/// One fixed 8K cartridge bank.
-type CartBank = Box<[u8; 0x2000]>;
-
-/// Pads or truncates a ROM image slice into one fixed 8K cartridge bank.
-fn to_bank(data: &[u8]) -> CartBank {
-    let mut bank = Box::new([0u8; 0x2000]);
-    let len = data.len().min(0x2000);
-    bank[..len].copy_from_slice(&data[..len]);
-    bank
-}
-
-/// Maps a generic (hardware type 0) cartridge's CHIP packets into the ROML
-/// (`$8000`) and ROMH (`$A000`/`$E000`) 8K banks the base PLA exposes.
-///
-/// The base machine only maps bank 0, so bank-switched carts collapse to their
-/// first bank. A single `$8000` chip of 16K is split across ROML and ROMH; two
-/// chips at `$8000` and `$A000`/`$E000` fill the banks directly.
-fn map_generic_cartridge(
-    cart: &CrtCartridge,
-) -> Result<(Option<CartBank>, Option<CartBank>), String> {
-    let mut roml = None;
-    let mut romh = None;
-    for chip in cart.chips.iter().filter(|chip| chip.bank == 0) {
-        match chip.load_address {
-            0x8000 => {
-                roml = Some(to_bank(&chip.data));
-                // A 16K image carried in one $8000 chip fills ROMH too.
-                if chip.data.len() > 0x2000 {
-                    romh = Some(to_bank(&chip.data[0x2000..]));
-                }
-            }
-            0xA000 | 0xE000 => romh = Some(to_bank(&chip.data)),
-            other => {
-                return Err(format!("unsupported cartridge load address ${other:04X}"));
-            }
-        }
-    }
-
-    if roml.is_none() && romh.is_none() {
-        return Err("cartridge has no ROM image for the mapped windows".to_owned());
-    }
-    Ok((roml, romh))
-}
-
-/// Builds a freeze-button cartridge device from a CRT, or `None` when the
-/// hardware type is not a freeze cartridge (the caller falls through to the
-/// banked/generic mappers).
-fn freeze_cart_for_hardware_type(cart: &CrtCartridge) -> Result<Option<FreezeCart>, String> {
-    match cart.hardware_type {
-        1 => Ok(Some(FreezeCart::ActionReplay(ActionReplay::new(
-            concat_cart_banks(cart, 0x2000)?,
-        )))),
-        3 => Ok(Some(FreezeCart::FinalCartridge3(FinalCartridge3::new(
-            concat_cart_banks(cart, 0x4000)?,
-        )))),
-        _ => Ok(None),
-    }
-}
-
-/// Concatenates a cartridge's CHIP packets into one contiguous ROM image, each
-/// placed at `bank * bank_size`. Missing banks stay zero. Used by the freeze
-/// cartridges, whose banks are simple contiguous ROM (no ROML/ROMH split at
-/// the mapper — the device does its own windowing).
-fn concat_cart_banks(cart: &CrtCartridge, bank_size: usize) -> Result<Vec<u8>, String> {
-    let bank_count = cart
-        .chips
-        .iter()
-        .map(|chip| usize::from(chip.bank) + 1)
-        .max()
-        .unwrap_or(0);
-    if bank_count == 0 {
-        return Err("freeze cartridge has no CHIP banks".to_owned());
-    }
-    let mut rom = vec![0u8; bank_count * bank_size];
-    for chip in &cart.chips {
-        let base = usize::from(chip.bank) * bank_size;
-        let len = chip.data.len().min(bank_size);
-        rom[base..base + len].copy_from_slice(&chip.data[..len]);
-    }
-    Ok(rom)
-}
-
-/// The bank-switching scheme a cartridge hardware type drives, or `None` for the
-/// unbanked types the generic mapper handles. Returns an error for hardware
-/// types the base machine does not model.
-fn banking_for_hardware_type(hardware_type: u16) -> Result<Option<CartBanking>, String> {
-    match hardware_type {
-        0 => Ok(None),
-        5 => Ok(Some(CartBanking::Ocean)),
-        19 => Ok(Some(CartBanking::MagicDesk)),
-        other => Err(format!("unsupported cartridge hardware type {other}")),
-    }
-}
-
-/// Maps an EasyFlash CRT's CHIP packets onto the two 512 KiB flash images.
-/// Each 8K chip fills bank `chip.bank` of the low (`$8000`) or high
-/// (`$A000`/`$E000`) chip; a 16K chip fills both halves of its bank. Banks
-/// with no CHIP packet stay `$FF` (erased flash).
-fn map_easyflash_cartridge(cart: &CrtCartridge) -> Result<(Vec<u8>, Vec<u8>), String> {
-    let mut low = vec![0xFF; 0x8_0000];
-    let mut high = vec![0xFF; 0x8_0000];
-    for chip in &cart.chips {
-        let bank = usize::from(chip.bank);
-        if bank >= 64 {
-            return Err(format!("EasyFlash CHIP bank {bank} out of range"));
-        }
-        let base = bank << 13;
-        match (chip.load_address, chip.data.len()) {
-            (0x8000, 0x2000) => low[base..base + 0x2000].copy_from_slice(&chip.data),
-            (0xA000 | 0xE000, 0x2000) => high[base..base + 0x2000].copy_from_slice(&chip.data),
-            (0x8000, 0x4000) => {
-                low[base..base + 0x2000].copy_from_slice(&chip.data[..0x2000]);
-                high[base..base + 0x2000].copy_from_slice(&chip.data[0x2000..]);
-            }
-            (addr, len) => {
-                return Err(format!(
-                    "EasyFlash CHIP at ${addr:04X} with {len} bytes is not a supported layout"
-                ));
-            }
-        }
-    }
-    Ok((low, high))
-}
-
-/// Maps a simple bank-switched cartridge's CHIP packets into an indexed vector
-/// of 8K banks. Each CHIP's `bank` field selects the slot; `$8000` fills ROML
-/// (a 16K chip also fills that bank's ROMH), `$A000`/`$E000` fill ROMH.
-fn map_banked_cartridge(cart: &CrtCartridge) -> Result<Vec<CartBankPair>, String> {
-    let bank_count = cart
-        .chips
-        .iter()
-        .map(|chip| usize::from(chip.bank) + 1)
-        .max()
-        .unwrap_or(0);
-    if bank_count == 0 {
-        return Err("cartridge has no CHIP banks".to_owned());
-    }
-
-    let mut banks: Vec<CartBankPair> = (0..bank_count)
-        .map(|_| CartBankPair {
-            roml: None,
-            romh: None,
-        })
-        .collect();
-    for chip in &cart.chips {
-        let slot = &mut banks[usize::from(chip.bank)];
-        match chip.load_address {
-            0x8000 => {
-                slot.roml = Some(to_bank(&chip.data));
-                if chip.data.len() > 0x2000 {
-                    slot.romh = Some(to_bank(&chip.data[0x2000..]));
-                }
-            }
-            0xA000 | 0xE000 => slot.romh = Some(to_bank(&chip.data)),
-            other => {
-                return Err(format!("unsupported cartridge load address ${other:04X}"));
-            }
-        }
-    }
-    Ok(banks)
 }
 
 impl C64 {
@@ -485,7 +319,7 @@ impl C64 {
     /// present. Returns `true` when a freeze cartridge handled the press.
     pub fn set_cart_freeze(&mut self, pressed: bool) -> bool {
         if pressed {
-            self.memory.freeze_cart_button()
+            self.memory.cartridge.press_freeze()
         } else {
             // Release is a no-op: the button only edges the config on press,
             // and the NMI latch is cleared by the handler's register write.
@@ -791,34 +625,12 @@ impl C64 {
     /// hardware type, or carries no ROM image for the `$8000`/`$A000`/`$E000`
     /// windows the base machine maps.
     pub fn insert_crt_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let cart = parse_crt(bytes).map_err(|reason| reason.to_string())?;
-        if cart.hardware_type == 32 {
-            let (low, high) = map_easyflash_cartridge(&cart)?;
-            self.memory.insert_easyflash(low, high);
-            return Ok(());
-        }
-        if let Some(freeze) = freeze_cart_for_hardware_type(&cart)? {
-            self.memory.insert_freeze_cart(freeze);
-            return Ok(());
-        }
-        match banking_for_hardware_type(cart.hardware_type)? {
-            None => {
-                let (roml, romh) = map_generic_cartridge(&cart)?;
-                self.memory
-                    .insert_cartridge(cart.exrom, cart.game, roml, romh);
-            }
-            Some(banking) => {
-                let banks = map_banked_cartridge(&cart)?;
-                self.memory
-                    .insert_banked_cartridge(cart.exrom, cart.game, banking, banks);
-            }
-        }
-        Ok(())
+        self.memory.cartridge.insert_crt(bytes)
     }
 
     /// Removes any inserted cartridge, restoring the plain RAM/ROM map.
     pub fn remove_cartridge(&mut self) {
-        self.memory.remove_cartridge();
+        self.memory.cartridge.remove();
     }
 
     /// Attaches a GeoRAM RAM expansion of `size_kb` KiB (typically 512, 1024, or
@@ -894,7 +706,7 @@ impl C64 {
         self.refresh_vic_bank();
         self.watch_ba_for_reu();
         self.cpu.irq = self.vic.irq || self.cia1.irq || self.reu_irq();
-        self.cpu.nmi = self.cia2.irq || self.restore_nmi || self.memory.freeze_cart_nmi();
+        self.cpu.nmi = self.cia2.irq || self.restore_nmi || self.memory.cartridge.nmi();
         let dma = self.reu_dma_active();
         self.cpu.rdy = !(self.vic.ba_low || dma) || !self.cpu.rw;
 
@@ -913,7 +725,7 @@ impl C64 {
         }
         self.refresh_light_pen();
         self.sid.tick();
-        self.memory.tick_easyflash();
+        self.memory.cartridge.tick();
 
         if self.vic.take_frame_complete() {
             self.frame_count = self.frame_count.saturating_add(1);
@@ -940,7 +752,7 @@ impl C64 {
         self.refresh_vic_bank();
         self.watch_ba_for_reu();
         self.cpu.irq = self.vic.irq || self.cia1.irq || self.reu_irq();
-        self.cpu.nmi = self.cia2.irq || self.restore_nmi || self.memory.freeze_cart_nmi();
+        self.cpu.nmi = self.cia2.irq || self.restore_nmi || self.memory.cartridge.nmi();
         let dma = self.reu_dma_active();
         self.cpu.rdy = !(self.vic.ba_low || dma) || !self.cpu.rw;
 
@@ -959,7 +771,7 @@ impl C64 {
         }
         self.refresh_light_pen();
         self.sid.tick();
-        self.memory.tick_easyflash();
+        self.memory.cartridge.tick();
 
         if self.vic.take_frame_complete() {
             self.frame_count = self.frame_count.saturating_add(1);
@@ -1286,8 +1098,7 @@ impl C64 {
         // EasyFlash: a write to a mapped ROM window also drives the flash
         // chip's command state machine (the RAM underneath still takes the
         // byte, as for any ROM window).
-        self.memory.easyflash_rom_write(addr, value);
-        self.memory.freeze_cart_rom_write(addr, value);
+        self.memory.cartridge_rom_write(addr, value);
         self.memory.cpu_write(addr, value);
         if matches!(addr, 0x0000 | 0x0001) {
             self.refresh_datasette_port_lines();
@@ -1308,8 +1119,7 @@ impl C64 {
             }
             return;
         }
-        self.memory.easyflash_rom_write(addr, value);
-        self.memory.freeze_cart_rom_write(addr, value);
+        self.memory.cartridge_rom_write(addr, value);
         self.memory.cpu_write(addr, value);
         if matches!(addr, 0x0000 | 0x0001) {
             self.refresh_datasette_port_lines();
@@ -1357,8 +1167,8 @@ impl C64 {
             // real PAL and NTSC machines.
             0xDE00..=0xDFFF => self
                 .memory
-                .freeze_cart_io_read(addr)
-                .or_else(|| self.memory.easyflash_io2_read(addr))
+                .cartridge
+                .io_read(addr)
                 .or_else(|| self.memory.reu_mut()?.read(addr))
                 .or_else(|| self.memory.georam_read(addr))
                 .unwrap_or_else(|| self.vic.phi1_data()),

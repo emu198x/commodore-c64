@@ -5,9 +5,11 @@
 //!
 //! The memory map rules ([`pla`]) and the program loader ([`prg_loader`]) are
 //! public because the C128 uses both in C64 mode, and the control ports
-//! ([`control_ports`]) because it has the same ones in either mode.
+//! ([`control_ports`]) and cartridge port ([`cartridge_port`]) because it has
+//! the same ones.
 
 mod action_replay;
+pub mod cartridge_port;
 pub mod config;
 pub mod control_ports;
 mod easyflash;
@@ -23,6 +25,7 @@ pub mod prg_loader;
 mod reu;
 mod serde_skip_audit;
 
+pub use cartridge_port::{CartridgePort, CartridgePortState};
 pub use config::{C64Config, C64Model};
 pub use control_ports::ControlPorts;
 pub use emu198x_mos_sid_6581::{AudioControls, SidChannel};
