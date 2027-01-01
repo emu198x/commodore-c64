@@ -12,11 +12,12 @@ use format198x_commodore_c64_tap::{TapParseError, TapSystem, TapVideo, encode_ta
 
 use crate::action_replay::ActionReplay;
 use crate::config::{C64Config, C64Model};
+use crate::control_ports::ControlPorts;
 use crate::final_cartridge3::FinalCartridge3;
 use crate::freeze_cart::FreezeCart;
 use crate::keyboard::KeyboardMatrix;
 use crate::memory::{C64Memory, C64MemorySnapshot, CartBankPair, CartBanking, MemoryInitError};
-use crate::pots::{PotConversion, PotSource};
+use crate::pots::PotConversion;
 use crate::reu::{DmaAccess, Reu, Stage};
 
 mod supercpu;
@@ -86,12 +87,8 @@ pub struct C64 {
     /// edge-trigger fires the NMI once and not again until release+repress.
     /// Host momentary input — not part of the snapshot.
     restore_nmi: bool,
-    joysticks: [JoystickState; 2],
-    /// Paddle pot positions, `[port][axis]` (port 0/1, axis 0 = X, 1 = Y).
-    /// Lines default open (`0xFF`) until a host axis arrives; the CIA #1 mux
-    /// then connects the selected port to the SID's converters. See
-    /// [`Self::tick_pots`].
-    paddles: [[u8; 2]; 2],
+    /// What is plugged into the two control ports.
+    ports: ControlPorts,
     /// The paddle conversion in progress, saved in [`C64Extras`].
     pots: PotConversion,
     /// Sprite 0's DMA was on when last decided. This and the next field are
@@ -99,12 +96,6 @@ pub struct C64 {
     sprite_0_dma: bool,
     /// Cycles for which the REU has seen BA low, up to 2.
     reu_ba_low: u8,
-    /// A 1351 proportional mouse per control port (index 0 = port 1, 1 =
-    /// port 2), `None` when nothing is plugged in. A plugged mouse overrides
-    /// that port's paddle pots and adds its two button lines. Host momentary
-    /// motion/buttons arrive through [`Self::move_mouse_1351`] /
-    /// [`Self::set_mouse_1351_button`].
-    mice: [Option<Mouse1351>; 2],
     phi2_cycles: u64,
     frame_count: u64,
     /// A CMD SuperCPU, which holds the 6510 off the bus while fitted.
@@ -122,10 +113,7 @@ pub struct C64Snapshot {
     datasette: Datasette,
     memory: C64MemorySnapshot,
     keyboard: KeyboardMatrix,
-    joysticks: [JoystickState; 2],
-    paddles: [[u8; 2]; 2],
-    #[serde(default)]
-    mice: [Option<Mouse1351>; 2],
+    ports: ControlPorts,
     phi2_cycles: u64,
     frame_count: u64,
     #[serde(default)]
@@ -153,49 +141,6 @@ impl C64Snapshot {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-struct JoystickState {
-    up: bool,
-    down: bool,
-    left: bool,
-    right: bool,
-    fire: bool,
-}
-
-impl JoystickState {
-    fn set_control(&mut self, name: &str, pressed: bool) -> bool {
-        match name.to_ascii_uppercase().as_str() {
-            "UP" => self.up = pressed,
-            "DOWN" => self.down = pressed,
-            "LEFT" => self.left = pressed,
-            "RIGHT" => self.right = pressed,
-            "FIRE" => self.fire = pressed,
-            _ => return false,
-        }
-        true
-    }
-
-    const fn input_mask(self) -> u8 {
-        let mut value = 0xFF;
-        if self.up {
-            value &= !0x01;
-        }
-        if self.down {
-            value &= !0x02;
-        }
-        if self.left {
-            value &= !0x04;
-        }
-        if self.right {
-            value &= !0x08;
-        }
-        if self.fire {
-            value &= !0x10;
-        }
-        value
-    }
-}
-
 /// State added after [`C64Snapshot`]'s layout was fixed, so that saves made
 /// before it still load.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -205,95 +150,6 @@ pub struct C64Extras {
     reu_ba_low: u8,
     /// The REU transfer in progress.
     reu_transfer: Option<Stage>,
-}
-
-/// A Commodore 1351 proportional mouse plugged into one control port.
-///
-/// The 1351 reports movement as *deltas on the analogue POT lines*, not as
-/// an absolute position. Each axis is a free-running count of the mouse's
-/// movement, which reaches the SID pot register modulo 64 in bits 1–6, with
-/// bit 0 left to noise (the *Commodore 1351 Mouse User's Manual*'s
-/// proportional mode, as C64-Wiki's "Mouse 1351" page summarises it; the
-/// reference library holds no copy yet). Software reads the pot, takes the
-/// 7-bit difference from its last reading and halves it: the manual's
-/// driver, which cc65's `libsrc/c64/mou/c64-1351.s` carries, adds that to the
-/// pointer's X and subtracts it from its Y, one count to one step of the
-/// pointer. So one count here moves the pot by
-/// two, X rises to the right and Y rises as the mouse moves *up*. The pot
-/// reads `0x40..=0xBF` (VICE `mouse_get_1351_x`). The two buttons are
-/// digital lines shared with the joystick: left → FIRE (bit 4), right → UP
-/// (bit 0).
-///
-/// A difference of 32 counts or more between two readings looks like
-/// movement the other way, so host motion is let through at most
-/// [`MOUSE_1351_COUNTS_PER_FRAME`] counts an axis a frame, and the rest
-/// waits for the next frame.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-struct Mouse1351 {
-    /// Free-running X/Y counts. Only the low 6 bits are observable; `i16`
-    /// keeps a wide accumulation range so fast host motion wraps cleanly.
-    x: i16,
-    y: i16,
-    left: bool,
-    right: bool,
-    /// Host motion not yet let through, as the mouse's own counts.
-    pending: (i32, i32),
-    /// Counts let through so far this frame.
-    this_frame: (i32, i32),
-}
-
-/// Most counts a 1351 axis moves in one frame. Software that reads the
-/// mouse once a frame then sees at most twice this between readings, since
-/// a frame's motion can straddle a reading, which stays under the 32 that
-/// would wrap.
-const MOUSE_1351_COUNTS_PER_FRAME: i32 = 15;
-
-impl Mouse1351 {
-    /// The POT reading for one axis (0 = X, 1 = Y): the low 6 bits of the
-    /// count in bits 1–6, with the noise bit clear, offset by `0x40`.
-    const fn pot(self, axis: usize) -> u8 {
-        let counter = if axis == 0 { self.x } else { self.y };
-        (((counter << 1) & 0x7E) as u8) + 0x40
-    }
-
-    /// Let through as much pending motion as this frame allows.
-    fn release(&mut self) {
-        let step = |pending: &mut i32, done: &mut i32| {
-            let step = (*pending).clamp(
-                -MOUSE_1351_COUNTS_PER_FRAME - *done,
-                MOUSE_1351_COUNTS_PER_FRAME - *done,
-            );
-            *pending -= step;
-            *done += step;
-            step as i16
-        };
-        self.x = self
-            .x
-            .wrapping_add(step(&mut self.pending.0, &mut self.this_frame.0));
-        self.y = self
-            .y
-            .wrapping_add(step(&mut self.pending.1, &mut self.this_frame.1));
-    }
-
-    /// A new frame: let through what waited.
-    fn start_frame(&mut self) {
-        self.this_frame = (0, 0);
-        self.release();
-    }
-
-    /// Active-low digital-line mask for the two buttons, ANDed into the port:
-    /// left → FIRE (bit 4), right → UP (bit 0), per VICE
-    /// `mouse_1351_button_left/right`.
-    const fn digital_mask(self) -> u8 {
-        let mut value = 0xFF;
-        if self.left {
-            value &= !0x10;
-        }
-        if self.right {
-            value &= !0x01;
-        }
-        value
-    }
 }
 
 /// One fixed 8K cartridge bank.
@@ -510,12 +366,10 @@ impl C64 {
             memory,
             keyboard: KeyboardMatrix::new(),
             restore_nmi: false,
-            joysticks: [JoystickState::default(); 2],
-            paddles: [[0xFF; 2]; 2],
+            ports: ControlPorts::default(),
             pots: PotConversion::default(),
             sprite_0_dma: false,
             reu_ba_low: 0,
-            mice: [None; 2],
             phi2_cycles: 0,
             frame_count: 0,
             supercpu: None,
@@ -645,18 +499,18 @@ impl C64 {
         self.memory.freeze_cart_registers()
     }
 
+    /// What is plugged into the control ports.
+    pub fn control_ports_mut(&mut self) -> &mut ControlPorts {
+        &mut self.ports
+    }
+
     /// Sets one joystick control on controller port 1 or 2.
     ///
     /// Returns `false` when the port or control name is unknown.
     pub fn set_joystick_control(&mut self, port: u8, name: &str, pressed: bool) -> bool {
-        let Some(joystick) = self.joystick_mut(port) else {
-            return false;
-        };
-        if !joystick.set_control(name, pressed) {
-            return false;
-        }
+        let known = self.ports.set_joystick_control(port, name, pressed);
         self.refresh_keyboard_scan();
-        true
+        known
     }
 
     /// Sets a paddle pot position on controller port 1 or 2. `axis` 0 = X
@@ -664,42 +518,26 @@ impl C64 {
     /// The value surfaces at the SID POTX/POTY once CIA #1 selects the port.
     /// Returns `false` for an unknown port or axis.
     pub fn set_paddle(&mut self, port: u8, axis: u8, value: u8) -> bool {
-        let Some(slot) = self
-            .paddles
-            .get_mut(usize::from(port.wrapping_sub(1)))
-            .and_then(|p| p.get_mut(usize::from(axis)))
-        else {
-            return false;
-        };
-        *slot = value;
-        true
+        self.ports.set_paddle(port, axis, value)
     }
 
     /// Plugs a 1351 proportional mouse into control port 1 or 2, centred with
     /// both buttons released. Overrides that port's paddle pots while attached.
     /// Returns `false` for an unknown port.
     pub fn attach_mouse_1351(&mut self, port: u8) -> bool {
-        let Some(slot) = self.mouse_slot_mut(port) else {
-            return false;
-        };
-        *slot = Some(Mouse1351::default());
-        true
+        self.ports.attach_mouse_1351(port)
     }
 
     /// Unplugs the 1351 mouse from control port 1 or 2, returning that port's
     /// paddle pots to the POT lines. Returns `false` for an unknown port.
     pub fn detach_mouse_1351(&mut self, port: u8) -> bool {
-        let Some(slot) = self.mouse_slot_mut(port) else {
-            return false;
-        };
-        *slot = None;
-        true
+        self.ports.detach_mouse_1351(port)
     }
 
     /// Whether a 1351 mouse is plugged into control port 1 or 2.
     #[must_use]
     pub fn has_mouse_1351(&self, port: u8) -> bool {
-        matches!(port, 1 | 2) && self.mice[usize::from(port - 1)].is_some()
+        self.ports.has_mouse_1351(port)
     }
 
     /// Moves the 1351 on control port 1 or 2 by a host delta, in the mouse's
@@ -708,23 +546,7 @@ impl C64 {
     /// frame lets through waits for the next frame. Returns `false` if no
     /// mouse is plugged into that port.
     pub fn move_mouse_1351(&mut self, port: u8, dx: i32, dy: i32) -> bool {
-        let Some(Some(mouse)) = self.mouse_slot_mut(port) else {
-            return false;
-        };
-        mouse.pending.0 = mouse.pending.0.saturating_add(dx);
-        mouse.pending.1 = mouse.pending.1.saturating_sub(dy);
-        mouse.release();
-        true
-    }
-
-    /// A frame ended: each 1351 lets through the motion that waited.
-    fn start_mouse_frame(&mut self) {
-        if self.mice.iter().all(Option::is_none) {
-            return;
-        }
-        for mouse in self.mice.iter_mut().flatten() {
-            mouse.start_frame();
-        }
+        self.ports.move_mouse_1351(port, dx, dy)
     }
 
     /// Presses or releases a 1351 button (`"left"` or `"right"`) on control
@@ -732,24 +554,9 @@ impl C64 {
     /// port. The buttons surface on the joystick digital lines: left → FIRE,
     /// right → UP.
     pub fn set_mouse_1351_button(&mut self, port: u8, button: &str, pressed: bool) -> bool {
-        let Some(Some(mouse)) = self.mouse_slot_mut(port) else {
-            return false;
-        };
-        match button.to_ascii_lowercase().as_str() {
-            "left" | "fire" => mouse.left = pressed,
-            "right" => mouse.right = pressed,
-            _ => return false,
-        }
+        let known = self.ports.set_mouse_1351_button(port, button, pressed);
         self.refresh_keyboard_scan();
-        true
-    }
-
-    fn mouse_slot_mut(&mut self, port: u8) -> Option<&mut Option<Mouse1351>> {
-        match port {
-            1 => Some(&mut self.mice[0]),
-            2 => Some(&mut self.mice[1]),
-            _ => None,
-        }
+        known
     }
 
     /// `phi2` cycles elapsed since construction.
@@ -1110,7 +917,7 @@ impl C64 {
 
         if self.vic.take_frame_complete() {
             self.frame_count = self.frame_count.saturating_add(1);
-            self.start_mouse_frame();
+            self.ports.start_mouse_frame();
             return true;
         }
 
@@ -1156,7 +963,7 @@ impl C64 {
 
         if self.vic.take_frame_complete() {
             self.frame_count = self.frame_count.saturating_add(1);
-            self.start_mouse_frame();
+            self.ports.start_mouse_frame();
             return true;
         }
 
@@ -1366,9 +1173,7 @@ impl C64 {
             datasette: self.datasette.clone(),
             memory: self.memory.snapshot_state(),
             keyboard: self.keyboard.clone(),
-            joysticks: self.joysticks,
-            paddles: self.paddles,
-            mice: self.mice,
+            ports: self.ports,
             phi2_cycles: self.phi2_cycles,
             frame_count: self.frame_count,
             supercpu: self.supercpu.clone(),
@@ -1406,13 +1211,11 @@ impl C64 {
         self.datasette = snapshot.datasette;
         self.memory = memory;
         self.keyboard = snapshot.keyboard;
-        self.joysticks = snapshot.joysticks;
-        self.paddles = snapshot.paddles;
-        self.mice = snapshot.mice;
+        self.ports = snapshot.ports;
         self.phi2_cycles = snapshot.phi2_cycles;
         self.frame_count = snapshot.frame_count;
         self.supercpu = snapshot.supercpu;
-        self.pots = PotConversion::as_if_steady(self.phi2_cycles, self.pot_sources());
+        self.pots = self.ports.steady_pots(self.phi2_cycles, &self.cia1);
         self.sprite_0_dma = false;
         self.reu_ba_low = 0;
         self.refresh_keyboard_scan();
@@ -1598,18 +1401,10 @@ impl C64 {
         }
     }
 
-    /// Drive the VIC-II light-pen input from CIA 1 port B bit 4, which the
-    /// keyboard matrix and control port 1 also pull low. VICE x64sc wires it
-    /// the same way (`cia1_internal_lightpen_check`, `c64/c64cia1.c`). A
-    /// program can therefore latch the beam position by writing port B,
-    /// which some stable-raster routines do.
+    /// Drive the VIC-II light-pen input.
     fn refresh_light_pen(&mut self) {
-        let pb = self.cia1.port_b_drive_state()
-            & self
-                .keyboard
-                .scan(self.cia1.port_a_drive_state() & self.joystick_input(2))
-            & self.joystick_input(1);
-        self.vic.set_light_pen_line(pb & 0x10 == 0);
+        let low = self.ports.light_pen_line_low(&self.keyboard, &self.cia1);
+        self.vic.set_light_pen_line(low);
     }
 
     fn refresh_keyboard_scan(&mut self) {
@@ -1622,36 +1417,17 @@ impl C64 {
                 .timer_port_b_override(self.cia1.port_b_drive_state()),
             self.cia1.ddr_a() & !self.cia1.port_a_latch(),
             self.cia1.ddr_b() & self.cia1.port_b_latch(),
-            self.joystick_input(2),
-            self.joystick_input(1),
+            self.ports.lines(2),
+            self.ports.lines(1),
         );
         self.cia1.pa_in = pa;
         self.cia1.pb_in = pb;
     }
 
-    /// Run the SID's pot converters for one cycle. The C64 wires both control
-    /// ports' pots to the SID's single POTX/POTY pair through a 4066 analogue
-    /// switch, selected by CIA #1 port A bits 6 and 7: with both set the two
-    /// ports are in parallel, and with neither the lines are open.
+    /// Run the SID's pot converters for one cycle.
     fn tick_pots(&mut self) {
-        let (cycle, mut pots) = (self.phi2_cycles, self.pots);
-        if let Some([x, y]) = pots.tick(cycle, || self.pot_sources()) {
-            (self.sid.potx, self.sid.poty) = (x, y);
-        }
-        self.pots = pots;
-    }
-
-    /// What the switch connects to the pot lines, by control port.
-    fn pot_sources(&self) -> [Option<[PotSource; 2]>; 2] {
-        let selected = self.cia1.port_a_drive_state() >> 6;
-        std::array::from_fn(|port| {
-            (selected >> port & 1 != 0).then(|| {
-                std::array::from_fn(|axis| match self.mice[port] {
-                    Some(mouse) => PotSource::Mouse(mouse.pot(axis)),
-                    None => PotSource::Resistor(self.paddles[port][axis]),
-                })
-            })
-        })
+        self.ports
+            .tick_pots(&mut self.pots, self.phi2_cycles, &self.cia1, &mut self.sid);
     }
 
     fn refresh_vic_bank(&mut self) {
@@ -1703,26 +1479,6 @@ impl C64 {
         // Cassette WRITE line = 6510 port bit 3 (the SAVE routine toggles it).
         self.datasette
             .set_write_line((self.memory.effective_port() & 0x08) != 0);
-    }
-
-    fn joystick_mut(&mut self, port: u8) -> Option<&mut JoystickState> {
-        match port {
-            1 => Some(&mut self.joysticks[0]),
-            2 => Some(&mut self.joysticks[1]),
-            _ => None,
-        }
-    }
-
-    fn joystick_input(&self, port: u8) -> u8 {
-        let idx = match port {
-            1 => 0,
-            2 => 1,
-            _ => return 0xFF,
-        };
-        // A 1351's buttons share the joystick digital lines, so fold its mask
-        // in alongside any joystick plugged into the same port.
-        let mouse_mask = self.mice[idx].map_or(0xFF, Mouse1351::digital_mask);
-        self.joysticks[idx].input_mask() & mouse_mask
     }
 
     fn cia1_port_a_read(&self) -> u8 {
@@ -3276,7 +3032,7 @@ mod tests {
         // The count wraps at 64: 64 counts on, the pot reads the same.
         for _ in 0..8 {
             assert!(machine.move_mouse_1351(2, 8, 0));
-            machine.start_mouse_frame();
+            machine.ports.start_mouse_frame();
         }
         assert_eq!(converted_pots(&mut machine), (0x40 + 10, y), "X wraps");
     }
@@ -3303,7 +3059,7 @@ mod tests {
         assert_eq!(moved, (15, -15));
         for _ in 0..10 {
             let before = converted_pots(&mut machine);
-            machine.start_mouse_frame();
+            machine.ports.start_mouse_frame();
             let after = converted_pots(&mut machine);
             moved.0 += manual_driver_delta(before.0, after.0).unwrap_or(0);
             moved.1 -= manual_driver_delta(before.1, after.1).unwrap_or(0);

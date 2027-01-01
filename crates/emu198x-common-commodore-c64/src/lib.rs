@@ -4,10 +4,12 @@
 //! The original regression suite is family evidence, not board-exclusive evidence.
 //!
 //! The memory map rules ([`pla`]) and the program loader ([`prg_loader`]) are
-//! public because the C128 uses both in C64 mode.
+//! public because the C128 uses both in C64 mode, and the control ports
+//! ([`control_ports`]) because it has the same ones in either mode.
 
 mod action_replay;
 pub mod config;
+pub mod control_ports;
 mod easyflash;
 mod final_cartridge3;
 mod flash040;
@@ -22,10 +24,12 @@ mod reu;
 mod serde_skip_audit;
 
 pub use config::{C64Config, C64Model};
+pub use control_ports::ControlPorts;
 pub use emu198x_mos_sid_6581::{AudioControls, SidChannel};
 pub use keyboard::KeyboardMatrix;
 pub use machine::{C64, C64Extras, C64Snapshot};
 pub use memory::{C64Memory, MemoryInitError};
+pub use pots::PotConversion;
 
 extern crate self as emu198x_common_commodore_c64;
 pub mod timing;

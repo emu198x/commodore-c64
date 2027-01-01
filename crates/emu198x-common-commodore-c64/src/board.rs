@@ -105,6 +105,10 @@ impl<B: Board> C64Core<B> {
     pub fn freeze_cart_registers(&self) -> Option<(u8, u8)> {
         self.inner.freeze_cart_registers()
     }
+    /// Forward the `C64::control_ports_mut` operation.
+    pub fn control_ports_mut(&mut self) -> &mut crate::ControlPorts {
+        self.inner.control_ports_mut()
+    }
     /// Forward the original `C64::set_joystick_control` operation.
     pub fn set_joystick_control(&mut self, port: u8, name: &str, pressed: bool) -> bool {
         self.inner.set_joystick_control(port, name, pressed)
