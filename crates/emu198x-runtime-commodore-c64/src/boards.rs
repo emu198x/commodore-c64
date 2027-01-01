@@ -3,7 +3,7 @@ use emu198x_common_commodore_c64::board::Sid6581;
 use emu198x_common_commodore_c64::machine::SuperCpu;
 use emu198x_common_commodore_c64::*;
 use emu198x_common_commodore_c128::Z80;
-use emu198x_common_commodore_c128::{C128Model, C128Roms, RomError};
+use emu198x_common_commodore_c128::{C64Mode, C128Model, C128Roms, RomError};
 use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
 use emu198x_mos_cia_6526::Cia6526;
@@ -883,6 +883,18 @@ impl C128 {
             Self::Ntsc(m) => m.snapshot_state(),
         }
     }
+    pub fn c64_mode(&self) -> &C64Mode {
+        match self {
+            Self::Pal(m) => m.c64_mode(),
+            Self::Ntsc(m) => m.c64_mode(),
+        }
+    }
+    pub fn set_c64_mode(&mut self, mode: C64Mode) -> Result<(), RomError> {
+        match self {
+            Self::Pal(m) => m.set_c64_mode(mode),
+            Self::Ntsc(m) => m.set_c64_mode(mode),
+        }
+    }
     pub fn restore_snapshot_state(
         &mut self,
         state: emu198x_common_commodore_c128::C128,
@@ -994,6 +1006,17 @@ impl C128 {
         match self {
             Self::Pal(m) => m.set_80_column_key(down),
             Self::Ntsc(m) => m.set_80_column_key(down),
+        }
+    }
+    /// Hold the keys that are down on `previous`, a machine of either model.
+    pub fn keep_keys(&mut self, previous: &Self) {
+        let previous = match previous {
+            Self::Pal(m) => m.machine(),
+            Self::Ntsc(m) => m.machine(),
+        };
+        match self {
+            Self::Pal(m) => m.keep_keys(previous),
+            Self::Ntsc(m) => m.keep_keys(previous),
         }
     }
     pub fn framebuffer(&self) -> &[u32] {

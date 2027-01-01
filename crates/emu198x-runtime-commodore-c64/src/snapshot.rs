@@ -129,9 +129,14 @@ const PADDLE_VERSION: u32 = 27;
 /// Before it a transfer finished as soon as it started, so an earlier save
 /// loads with none in progress.
 ///
-/// A C128 has no such state, and its saves use version 28 because it can now
-/// have disk drives. Its earlier saves use version 25 and hold none.
-const EXTRAS_VERSION: u32 = 28;
+/// A C128 had no such state, and its saves used version 28 because it could
+/// now have disk drives. Its saves before that use version 25 and hold none.
+pub(crate) const EXTRAS_VERSION: u32 = 28;
+
+/// Version 29 is version 28 with a C128's C64 mode as that state (#2527):
+/// whether it is in it, and the C64's ROMs. Every C128 save uses it. An
+/// earlier one is in C128 mode.
+pub(crate) const C64_MODE_VERSION: u32 = 29;
 
 /// How version 28 encodes having no transfer in progress.
 const NO_TRANSFER: [u8; 3] = [0; 3];
@@ -170,7 +175,7 @@ pub(crate) fn encode<M: C64FamilyMachine>(
     let extras = runtime.machine().snapshot_extras();
     let mut bytes = postcard::to_allocvec(&SnapshotEnvelopeV13 {
         version: if extras.is_some() {
-            EXTRAS_VERSION
+            M::extras_version()
         } else if adapter.is_some() {
             ADAPTER_VERSION
         } else {
@@ -227,10 +232,11 @@ pub(crate) fn decode<M: C64FamilyMachine>(
             reason: format!("decode failed: {reason}"),
         }
     })?;
-    if !(SNAPSHOT_VERSION..=EXTRAS_VERSION).contains(&version) {
+    let newest = M::extras_version();
+    if !(SNAPSHOT_VERSION..=newest).contains(&version) {
         return Err(MachineError::InvalidSnapshot {
             reason: format!(
-                "unsupported snapshot version {version}; expected {SNAPSHOT_VERSION} to {EXTRAS_VERSION}"
+                "unsupported snapshot version {version}; expected {SNAPSHOT_VERSION} to {newest}"
             ),
         });
     }
@@ -239,7 +245,7 @@ pub(crate) fn decode<M: C64FamilyMachine>(
         .map_err(decode_failed)?;
     debug_assert_eq!(snapshot.version, version);
     let (adapter, extras) = match version {
-        EXTRAS_VERSION => postcard::take_from_bytes::<Option<Adapter>>(rest)
+        EXTRAS_VERSION | C64_MODE_VERSION => postcard::take_from_bytes::<Option<Adapter>>(rest)
             .map(|(adapter, extras)| (adapter, Some(extras.to_vec()))),
         PADDLE_VERSION => postcard::take_from_bytes::<Option<Adapter>>(rest)
             .map(|(adapter, extras)| (adapter, Some([extras, &NO_TRANSFER].concat()))),

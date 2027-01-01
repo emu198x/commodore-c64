@@ -47,6 +47,14 @@ impl<B: Board> C128Core<B> {
     pub fn snapshot_state(&self) -> C128 {
         self.inner.clone()
     }
+    /// Forward the `C128::c64_mode` operation.
+    pub fn c64_mode(&self) -> &C64Mode {
+        self.inner.c64_mode()
+    }
+    /// Forward the `C128::set_c64_mode` operation.
+    pub fn set_c64_mode(&mut self, mode: C64Mode) -> Result<(), RomError> {
+        self.inner.set_c64_mode(mode)
+    }
     /// Forward the original `C128::model` operation.
     pub fn model(&self) -> C128Model {
         self.inner.model()
@@ -110,6 +118,14 @@ impl<B: Board> C128Core<B> {
     /// Forward the original `C128::set_80_column_key` operation.
     pub fn set_80_column_key(&mut self, down: bool) {
         self.inner.set_80_column_key(down)
+    }
+    /// The machine inside, whatever board it is bound to.
+    pub fn machine(&self) -> &C128 {
+        &self.inner
+    }
+    /// Forward the `C128::keep_keys` operation.
+    pub fn keep_keys(&mut self, previous: &C128) {
+        self.inner.keep_keys(previous)
     }
     /// Forward the original `C128::framebuffer` operation.
     pub fn framebuffer(&self) -> &[u32] {

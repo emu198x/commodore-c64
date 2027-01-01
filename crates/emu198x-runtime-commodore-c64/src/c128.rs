@@ -2,19 +2,19 @@
 //!
 //! The C128 shares the C64's chips and keyboard, so the family runtime's
 //! frame loop, snapshots, shared queries and debug target serve it unchanged.
-//! What is its own: four ROMs, the Z80 and the MMU, and the 8563 VDC, whose
-//! 80-column picture the runtime can show in place of the VIC-IIe's
+//! What is its own: four ROMs beside the C64's two that C64 mode runs, the
+//! Z80 and the MMU, and the 8563 VDC, whose 80-column picture the runtime can
+//! show in place of the VIC-IIe's
 //! ([`C64FamilyRuntime::set_alternate_screen`]).
 //!
 //! Its disk drives are the C64's, on the same serial bus and in the same media
-//! slots. The machine models C128 mode only, so the hooks for the C64's tape
-//! deck, cartridges and user port keep their defaults: no transport, no
-//! loaders.
+//! slots. The hooks for the C64's tape deck, cartridges and user port keep
+//! their defaults: no transport, no loaders.
 
 use crate::boards::C128;
 use emu198x_common_commodore_c64::KeyboardMatrix;
 use emu198x_common_commodore_c64::timing::C64Timing;
-use emu198x_common_commodore_c128::C128Roms;
+use emu198x_common_commodore_c128::{C64Mode, C128Roms, RomError};
 use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
 use emu198x_mos_cia_6526::Cia6526;
@@ -55,6 +55,8 @@ pub(crate) const C128_QUERY_PATHS: &[&str] = &[
     "c128.screen.80_column",
     "c128.z80.pc",
     "c128.vdc.text.lines",
+    "c128.c64_mode.active",
+    "c128.c64_mode.roms_fitted",
 ];
 
 impl C64FamilyModel for C128Model {
@@ -154,7 +156,14 @@ impl C64FamilyMachine for C128 {
             basic_hi: rom("commodore-c128-basic-hi-rom", BASIC_HALF_ROM_SIZE)?,
             chargen: rom("commodore-c128-character-rom", CHARACTER_ROM_SIZE)?,
         };
-        let machine = Self::build(model, &roms)?;
+        let mut machine = Self::build(model, &roms)?;
+        if let Some(c64_mode) = c64_mode_roms(firmware)? {
+            machine
+                .set_c64_mode(c64_mode)
+                .map_err(|reason| MachineError::InvalidRequest {
+                    reason: reason.to_string(),
+                })?;
+        }
         let mut runtime = C128Runtime::assemble(model, machine, roms);
         runtime.fit_default_drives(firmware)?;
         Ok(runtime)
@@ -247,18 +256,43 @@ impl C64FamilyMachine for C128 {
         self.restore_snapshot_state(snapshot)
     }
 
-    /// Nothing more to save, but the version that carries this is the first
-    /// whose C128 has drives.
+    /// The machine's C64 mode. Saves before version 29 have none, though from
+    /// version 28 they have the extras, left empty.
     fn snapshot_extras(&self) -> Option<Vec<u8>> {
-        Some(Vec::new())
+        Some(postcard::to_allocvec(self.c64_mode()).expect("C64 mode always encodes"))
+    }
+
+    fn extras_version() -> u32 {
+        crate::snapshot::C64_MODE_VERSION
     }
 
     fn restore_snapshot_with_extras(
         &mut self,
         snapshot: emu198x_common_commodore_c128::C128,
-        _extras: &[u8],
+        extras: &[u8],
     ) -> Result<(), String> {
-        self.restore_snapshot_state(snapshot)
+        // A save from before C64 mode is in C128 mode and has no C64 ROMs.
+        let saved = match extras {
+            [] => C64Mode::default(),
+            extras => postcard::from_bytes(extras).map_err(|reason| reason.to_string())?,
+        };
+        let c64_mode = saved.or_roms_of(self.c64_mode());
+        let mut restored = self.clone();
+        restored.restore_snapshot_state(snapshot)?;
+        restored
+            .set_c64_mode(c64_mode)
+            .map_err(|reason| reason.to_string())?;
+        *self = restored;
+        Ok(())
+    }
+
+    /// The keys are held or locked down through a reset, and the KERNAL reads
+    /// two of them as it starts: the Commodore key, for C64 mode, and 40/80.
+    /// The C64's ROMs stay in their sockets.
+    fn keep_from_before_reset(&mut self, previous: &Self) {
+        self.keep_keys(previous);
+        self.set_c64_mode(previous.c64_mode().after_reset())
+            .expect("the ROMs were fitted before");
     }
 
     fn had_no_drives(extras: Option<&[u8]>) -> bool {
@@ -325,9 +359,34 @@ impl C64FamilyMachine for C128 {
             "c128.screen.80_column" => json!(runtime.alternate_screen()),
             "c128.z80.pc" => json!(c128.z80().regs.pc),
             "c128.vdc.text.lines" => json!(vdc_text_lines(c128)),
+            "c128.c64_mode.active" => json!(c128.c64_mode().active()),
+            "c128.c64_mode.roms_fitted" => json!(c128.c64_mode().has_roms()),
             _ => return crate::queries::drive_query(runtime, path),
         }))
     }
+}
+
+/// C64 mode's ROMs, when the firmware has both.
+fn c64_mode_roms(firmware: &FirmwareSet<'_>) -> Result<Option<C64Mode>, MachineError> {
+    const BASIC: &str = "commodore-c64-basic-rom";
+    const KERNAL: &str = "commodore-c64-kernal-rom";
+    let (Some(basic), Some(kernal)) = (firmware.bytes(BASIC), firmware.bytes(KERNAL)) else {
+        return Ok(None);
+    };
+    C64Mode::with_roms(basic, kernal)
+        .map(Some)
+        .map_err(|reason| {
+            let RomError::WrongSize { got, expected, .. } = reason;
+            MachineError::InvalidFirmware {
+                id: if basic.len() == expected {
+                    KERNAL
+                } else {
+                    BASIC
+                }
+                .to_owned(),
+                reason: format!("expected exactly {expected} bytes, got {got}"),
+            }
+        })
 }
 
 /// The serial device a media slot names. The C128 has no other slots.

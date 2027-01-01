@@ -249,12 +249,12 @@ fn drive_slots() -> [MediaSlot; 2] {
     })
 }
 
-/// Commodore 128 models, in C128 mode.
+/// Commodore 128 models.
 ///
 /// Both run the same international ROMs; the KERNAL tells PAL from NTSC by
-/// counting the VIC-IIe's lines. The machine does not yet model C64 mode,
-/// the 2 MHz clock, fast serial, the datasette or cartridges, so disks are
-/// the only media.
+/// counting the VIC-IIe's lines. C64 mode runs the C64's own BASIC and KERNAL,
+/// which are optional. The machine does not yet model the 2 MHz clock, fast
+/// serial, the datasette or cartridges, so disks are the only media.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum C128Model {
     /// PAL C128: 8566 VIC-IIe, 985,248 Hz.
@@ -325,7 +325,9 @@ impl C128Model {
     /// The family app looks in the C64's ROM directory, so each name is
     /// also tried in a `c128/` directory inside it; a C128 runtime on its
     /// own looks in `commodore-c128` (see `rom_convention`). The drives' DOS
-    /// ROMs are the C64's, so they are found beside either machine's.
+    /// ROMs are the C64's, so they are found beside either machine's. So are
+    /// the BASIC and KERNAL of C64 mode, which a real C128 holds as the same
+    /// two images in one chip.
     #[must_use]
     pub fn firmware_sources(self) -> Vec<FirmwareSource> {
         vec![
@@ -363,6 +365,24 @@ impl C128Model {
                     "c128-chargen.rom",
                     "c128/chargen-390059-01.bin",
                     "../commodore-c128/chargen-390059-01.bin",
+                ],
+            ),
+            FirmwareSource::optional(
+                "commodore-c64-basic-rom",
+                &[
+                    "basic64-901226-01.bin",
+                    "basic.rom",
+                    "c64-basic.rom",
+                    "../commodore-c64/basic.rom",
+                ],
+            ),
+            FirmwareSource::optional(
+                "commodore-c64-kernal-rom",
+                &[
+                    "kernal64-901227-03.bin",
+                    "kernal.rom",
+                    "c64-kernal.rom",
+                    "../commodore-c64/kernal.rom",
                 ],
             ),
             FirmwareSource::optional(
@@ -408,12 +428,12 @@ pub fn c128_profile_for(model: C128Model) -> MachineProfile {
     let (region, summary, clock_rate) = match model {
         C128Model::C128Pal => (
             Region::Pal,
-            "PAL Commodore 128 in C128 mode. The Z80 boots first and hands the bus to the 8502, which runs BASIC 7.0 to READY. on the 8566 VIC-IIe; with the 40/80 key down the KERNAL brings BASIC up on the 8563 VDC's 80-column screen instead. Real ROMs boot on both screens and load from a 1541, 1571 or 1581 at standard serial speed. Not yet modelled: C64 mode, the 2 MHz clock, fast serial, the datasette and cartridges.",
+            "PAL Commodore 128 in C128 mode and C64 mode. The Z80 boots first and hands the bus to the 8502, which runs BASIC 7.0 to READY. on the 8566 VIC-IIe; with the 40/80 key down the KERNAL brings BASIC up on the 8563 VDC's 80-column screen instead. Real ROMs boot on both screens and load from a 1541, 1571 or 1581 at standard serial speed. GO64, or the Commodore key held at a reset, starts C64 mode, which needs the C64's BASIC and KERNAL ROMs. Not yet modelled: the 2 MHz clock, fast serial, the datasette and cartridges.",
             ClockRate::from_hz(TIMING_PAL_BREADBIN.cpu_hz),
         ),
         C128Model::C128Ntsc => (
             Region::Ntsc,
-            "NTSC Commodore 128 in C128 mode on the 8564 VIC-IIe: the same international ROMs boot BASIC 7.0 to READY. on 40 or 80 columns and load from the same disk drives as the PAL machine. Not yet modelled: C64 mode, the 2 MHz clock, fast serial, the datasette and cartridges.",
+            "NTSC Commodore 128 in C128 mode and C64 mode on the 8564 VIC-IIe: the same international ROMs boot BASIC 7.0 to READY. on 40 or 80 columns and load from the same disk drives as the PAL machine. Not yet modelled: the 2 MHz clock, fast serial, the datasette and cartridges.",
             ClockRate::from_hz(TIMING_NTSC_BREADBIN.cpu_hz),
         ),
     };
@@ -435,6 +455,16 @@ pub fn c128_profile_for(model: C128Model) -> MachineProfile {
                 "commodore-c128-character-rom",
                 "C128 Character Generator ROM",
                 false,
+            ),
+            FirmwareRequirement::new(
+                "commodore-c64-basic-rom",
+                "C64 BASIC ROM (for C64 mode)",
+                true,
+            ),
+            FirmwareRequirement::new(
+                "commodore-c64-kernal-rom",
+                "C64 KERNAL ROM (for C64 mode)",
+                true,
             ),
             FirmwareRequirement::new("commodore-1541-dos-rom", "1541 DOS ROM", true),
             FirmwareRequirement::new("commodore-1571-dos-rom", "1571 DOS ROM", true),
@@ -517,7 +547,8 @@ mod tests {
                     .find(|req| req.id == source.id)
                     .unwrap_or_else(|| panic!("{} is not in the profile", source.id));
                 assert_eq!(requirement.optional, source.optional, "{}", source.id);
-                assert_eq!(source.optional, source.id.ends_with("-dos-rom"));
+                // C64 mode and the drives are optional; C128 mode is not.
+                assert_eq!(source.optional, !source.id.starts_with("commodore-c128-"));
             }
         }
         assert_eq!(c128_profile_for(C128Model::C128Ntsc).region, Region::Ntsc);

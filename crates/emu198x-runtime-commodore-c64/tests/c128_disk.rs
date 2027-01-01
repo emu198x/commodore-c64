@@ -10,33 +10,22 @@
 
 mod common;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use common::{local_rom_dir, make_d64, write_d64_sector};
+use common::c128::{firmware, insert, query, real_firmware, run_frames};
+use common::{make_d64, write_d64_sector};
 use emu198x_runtime_commodore_c64::{
     C64RuntimeKind, C64SessionQueryProvider, C64Variant, C128Model, C128Runtime, DriveKind,
     type_string,
 };
 use emu198x_shell::{
-    FamilyRuntime, FirmwareImage, FirmwareSet, HeadlessSession, HostIo, MachineCore, MachineError,
-    MachineTime, MediaImage, MediaKind, MediaSet, NullAudioSink, NullFrameSink, NullTraceSink,
-    ResetKind, SessionQueryProvider,
+    FamilyRuntime, HeadlessSession, HostIo, MachineCore, MachineError, MachineTime, MediaImage,
+    MediaKind, MediaSet, NullAudioSink, NullFrameSink, NullTraceSink, ResetKind,
 };
 use format198x_commodore_c64_d64::{D64Program, master};
 use serde_json::json;
 
 type Session = HeadlessSession<C128Runtime, C64SessionQueryProvider>;
-
-fn firmware(images: &[(&'static str, Vec<u8>)]) -> FirmwareSet<'static> {
-    let mut firmware = FirmwareSet::new();
-    for (id, bytes) in images {
-        firmware.push(FirmwareImage::new(
-            *id,
-            Box::leak(bytes.clone().into_boxed_slice()),
-        ));
-    }
-    firmware
-}
 
 /// Made-up ROMs: a Z80 BIOS that hands the bus to the 8502, a KERNAL that
 /// spins, and drives full of NOPs.
@@ -58,32 +47,6 @@ fn stub_images() -> Vec<(&'static str, Vec<u8>)> {
 
 fn stub_runtime() -> C128Runtime {
     C128Runtime::from_firmware(C128Model::C128Pal, &firmware(&stub_images())).expect("made-up ROMs")
-}
-
-fn insert(runtime: &mut C128Runtime, slot: &'static str, disk: &[u8]) -> Result<(), MachineError> {
-    let mut media = MediaSet::new();
-    media.push(MediaImage::new(slot, MediaKind::Disk, disk).writable(true));
-    runtime.load_media(&media)
-}
-
-fn run_frames(runtime: &mut C128Runtime, frames: u32) {
-    for _ in 0..frames {
-        runtime
-            .run_frame(&mut HostIo {
-                input_events: &[],
-                frame_sink: &mut NullFrameSink,
-                audio_sink: &mut NullAudioSink,
-                trace_sink: &mut NullTraceSink,
-            })
-            .expect("frame");
-    }
-}
-
-fn query(runtime: &C128Runtime, path: &str) -> Option<serde_json::Value> {
-    C64SessionQueryProvider
-        .query(runtime, path)
-        .expect("query")
-        .map(|result| result.value)
 }
 
 #[test]
@@ -218,45 +181,6 @@ fn a_host_reaches_either_machines_drives_through_the_family_runtime() {
         runtime.load_media(&media).expect("insert");
         assert_eq!(runtime.flush_drive_image(8), Some(disk));
     }
-}
-
-/// The C128's ROMs and every drive's.
-fn real_firmware() -> FirmwareSet<'static> {
-    let c128 = std::env::var("EMU198X_C128_ROM_DIR").map_or_else(
-        |_| {
-            PathBuf::from(std::env::var("HOME").expect("HOME")).join(".emu198x/roms/commodore-c128")
-        },
-        PathBuf::from,
-    );
-    let read = |path: PathBuf| {
-        std::fs::read(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()))
-    };
-    let mut images = vec![
-        (
-            "commodore-c128-kernal-rom",
-            read(c128.join("kernal-318020-05.bin")),
-        ),
-        (
-            "commodore-c128-basic-lo-rom",
-            read(c128.join("basiclo-318018-04.bin")),
-        ),
-        (
-            "commodore-c128-basic-hi-rom",
-            read(c128.join("basichi-318019-04.bin")),
-        ),
-        (
-            "commodore-c128-character-rom",
-            read(c128.join("chargen-390059-01.bin")),
-        ),
-    ];
-    for (id, file) in [
-        ("commodore-1541-dos-rom", "1541.rom"),
-        ("commodore-1571-dos-rom", "1571.rom"),
-        ("commodore-1581-dos-rom", "1581.rom"),
-    ] {
-        images.push((id, read(local_rom_dir().join(file))));
-    }
-    firmware(&images)
 }
 
 /// A BASIC 7.0 program that prints its own name, then adds up the lengths of
