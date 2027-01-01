@@ -200,18 +200,7 @@ pub fn profile_for(model: Model) -> MachineProfile {
             FirmwareRequirement::new("commodore-1571-dos-rom", "1571 DOS ROM", true),
             FirmwareRequirement::new("commodore-1581-dos-rom", "1581 DOS ROM", true),
         ],
-        media_slots: vec![
-            MediaSlot::new(
-                "tape-1",
-                "Datasette",
-                MediaKind::Tape,
-                false,
-                WritebackPolicy::SidecarOnly,
-            ),
-            drive_8,
-            drive_9,
-            cartridge_slot(),
-        ],
+        media_slots: vec![tape_slot(), drive_8, drive_9, cartridge_slot()],
         capabilities: CapabilitySet::with_all([
             known_capability(emu198x_shell::capability::ids::AUDIO_OUTPUT),
             known_capability("keyboard-matrix"),
@@ -224,6 +213,17 @@ pub fn profile_for(model: Model) -> MachineProfile {
             known_capability("variant-switch"),
         ]),
     }
+}
+
+/// The tape deck. A `SAVE` goes to a sidecar `.tap`.
+fn tape_slot() -> MediaSlot {
+    MediaSlot::new(
+        "tape-1",
+        "Datasette",
+        MediaKind::Tape,
+        false,
+        WritebackPolicy::SidecarOnly,
+    )
 }
 
 /// The disk drives the profiles offer: a 1541 and a 1581 by default.
@@ -258,9 +258,9 @@ fn cartridge_slot() -> MediaSlot {
 ///
 /// Both run the same international ROMs; the KERNAL tells PAL from NTSC by
 /// counting the VIC-IIe's lines. C64 mode runs the C64's own BASIC and KERNAL,
-/// which are optional. The machine does not yet model the 2 MHz clock, fast
-/// serial or the datasette. Its media are disks and cartridges: the C64's start
-/// C64 mode, and its own run in C128 mode.
+/// which are optional. The machine does not yet model the 2 MHz clock or fast
+/// serial. Its media are tapes, disks and cartridges: a C64 cartridge starts
+/// C64 mode, and its own cartridges run in C128 mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum C128Model {
     /// PAL C128: 8566 VIC-IIe, 985,248 Hz.
@@ -434,12 +434,12 @@ pub fn c128_profile_for(model: C128Model) -> MachineProfile {
     let (region, summary, clock_rate) = match model {
         C128Model::C128Pal => (
             Region::Pal,
-            "PAL Commodore 128 in C128 mode and C64 mode. The Z80 boots first and hands the bus to the 8502, which runs BASIC 7.0 to READY. on the 8566 VIC-IIe; with the 40/80 key down the KERNAL brings BASIC up on the 8563 VDC's 80-column screen instead. Real ROMs boot on both screens and load from a 1541, 1571 or 1581 at standard serial speed. Its own cartridges, and a function ROM in the socket inside it, run in C128 mode. GO64, a C64 cartridge, or the Commodore key held at a reset starts C64 mode, which needs the C64's BASIC and KERNAL ROMs. Not yet modelled: the 2 MHz clock, fast serial and the datasette.",
+            "PAL Commodore 128 in C128 mode and C64 mode. The Z80 boots first and hands the bus to the 8502, which runs BASIC 7.0 to READY. on the 8566 VIC-IIe; with the 40/80 key down the KERNAL brings BASIC up on the 8563 VDC's 80-column screen instead. Real ROMs boot on both screens and load from a 1541, 1571 or 1581 at standard serial speed, or from tape. Its own cartridges, and a function ROM in the socket inside it, run in C128 mode. GO64, a C64 cartridge, or the Commodore key held at a reset starts C64 mode, which needs the C64's BASIC and KERNAL ROMs. Not yet modelled: the 2 MHz clock and fast serial.",
             ClockRate::from_hz(TIMING_PAL_BREADBIN.cpu_hz),
         ),
         C128Model::C128Ntsc => (
             Region::Ntsc,
-            "NTSC Commodore 128 in C128 mode and C64 mode on the 8564 VIC-IIe: the same international ROMs boot BASIC 7.0 to READY. on 40 or 80 columns and load from the same disk drives as the PAL machine. Not yet modelled: the 2 MHz clock, fast serial and the datasette.",
+            "NTSC Commodore 128 in C128 mode and C64 mode on the 8564 VIC-IIe: the same international ROMs boot BASIC 7.0 to READY. on 40 or 80 columns and load from the same disk drives as the PAL machine. Not yet modelled: the 2 MHz clock and fast serial.",
             ClockRate::from_hz(TIMING_NTSC_BREADBIN.cpu_hz),
         ),
     };
@@ -485,7 +485,13 @@ pub fn c128_profile_for(model: C128Model) -> MachineProfile {
                 false,
                 WritebackPolicy::InMemoryOnly,
             );
-            vec![drive_8, drive_9, cartridge_slot(), internal_rom]
+            vec![
+                tape_slot(),
+                drive_8,
+                drive_9,
+                cartridge_slot(),
+                internal_rom,
+            ]
         },
         capabilities: CapabilitySet::with_all([
             known_capability(emu198x_shell::capability::ids::AUDIO_OUTPUT),
@@ -493,6 +499,8 @@ pub fn c128_profile_for(model: C128Model) -> MachineProfile {
             known_capability("snapshot-export"),
             known_capability("snapshot-import"),
             known_capability("scripted-input"),
+            known_capability("tape-transport-control"),
+            known_capability("tape-autoload"),
             known_capability("variant-switch"),
         ]),
     }

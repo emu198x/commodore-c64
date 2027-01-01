@@ -9,21 +9,22 @@
 //!
 //! Its disk drives are the C64's, on the same serial bus and in the same media
 //! slots, and its cartridge slot takes the C64's cartridges. A slot of its own
-//! stands for the function ROM socket inside it. The hooks for the
-//! C64's tape deck and user port keep their defaults: no transport, no loaders.
+//! stands for the function ROM socket inside it. Its tape deck is the C64's
+//! too. The hooks for the C64's user port keep their defaults.
 
 use crate::boards::C128;
 use emu198x_common_commodore_c64::timing::C64Timing;
 use emu198x_common_commodore_c64::{CartridgePortState, ControlPorts, KeyboardMatrix};
 use emu198x_common_commodore_c128::{C64Mode, C128Roms, RomError};
-use emu198x_common_commodore_c128::{C128Cartridge, InternalRom};
+use emu198x_common_commodore_c128::{C128Cartridge, Datasette, InternalRom};
 use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
 use emu198x_mos_cia_6526::Cia6526;
 use emu198x_mos_vic_ii::Vic;
 use emu198x_shell::{
-    FirmwareSet, FirmwareSource, InputEvent, MachineError, MachineProfile, MediaImage, MediaKind,
-    QueryError, RomConvention,
+    ControlCommand, FirmwareSet, FirmwareSource, HeadlessSession, InputEvent, LoaderError,
+    MachineError, MachineProfile, MediaImage, MediaKind, QueryError, RomConvention,
+    SessionQueryProvider, TapeAutoloaded,
 };
 use serde_json::json;
 
@@ -35,6 +36,7 @@ const KERNAL_ROM_SIZE: usize = 0x4000;
 const BASIC_HALF_ROM_SIZE: usize = 0x4000;
 const CHARACTER_ROM_SIZE: usize = 0x2000;
 const CARTRIDGE_SLOT: &str = "cartridge-1";
+const TAPE_SLOT: &str = crate::autoload::DEFAULT_TAPE_AUTOLOAD_SLOT;
 pub(crate) const INTERNAL_ROM_SLOT: &str = "internal-rom";
 
 /// The Commodore 128 runtime.
@@ -61,6 +63,12 @@ pub(crate) const C128_QUERY_PATHS: &[&str] = &[
     "c128.vdc.text.lines",
     "c128.c64_mode.active",
     "c128.c64_mode.roms_fitted",
+    "tape.loaded",
+    "tape.motor_on",
+    "tape.playing",
+    "tape.pulse_count",
+    "tape.pulse_index",
+    "tape.sense",
 ];
 
 impl C64FamilyModel for C128Model {
@@ -265,8 +273,9 @@ impl C64FamilyMachine for C128 {
     }
 
     /// The machine's C64 mode, its control ports, its cartridge port, the C128
-    /// cartridge in that port, then the ROM in its internal socket. Saves before
-    /// version 33 have no internal ROM, those before version 32 no C128
+    /// cartridge in that port, the ROM in its internal socket, then its tape deck
+    /// and whether CAPS LOCK is down. Saves before version 34 have an empty deck
+    /// and the key up, those before version 33 have no internal ROM, those before version 32 no C128
     /// cartridge, those before version 31 no cartridge port, those before version 30
     /// no control ports and those before version 29 no C64 mode either, though
     /// from version 28 they have the extras, left empty.
@@ -277,12 +286,14 @@ impl C64FamilyMachine for C128 {
             self.cartridge_state(),
             self.c128_cartridge(),
             self.internal_rom(),
+            self.datasette(),
+            self.caps_lock(),
         );
         Some(postcard::to_allocvec(&extras).expect("they always encode"))
     }
 
     fn extras_version() -> u32 {
-        crate::snapshot::INTERNAL_ROM_VERSION
+        crate::snapshot::C128_TAPE_VERSION
     }
 
     fn restore_snapshot_with_extras(
@@ -309,8 +320,12 @@ impl C64FamilyMachine for C128 {
             [] => (None, rest),
             _ => postcard::take_from_bytes(rest).map_err(|reason| reason.to_string())?,
         };
-        let internal_rom: Option<InternalRom> = match rest {
-            [] => None,
+        let (internal_rom, rest): (Option<InternalRom>, _) = match rest {
+            [] => (None, rest),
+            _ => postcard::take_from_bytes(rest).map_err(|reason| reason.to_string())?,
+        };
+        let (datasette, caps_lock) = match rest {
+            [] => (Datasette::new(), false),
             _ => postcard::from_bytes(rest).map_err(|reason| reason.to_string())?,
         };
         if let Some(rom) = &internal_rom {
@@ -326,6 +341,8 @@ impl C64FamilyMachine for C128 {
         restored.set_cartridge_state(cartridge)?;
         restored.set_c128_cartridge(c128_cartridge);
         restored.set_internal_rom(internal_rom);
+        restored.connect_datasette(datasette);
+        restored.set_caps_lock(caps_lock);
         *self = restored;
         Ok(())
     }
@@ -334,7 +351,7 @@ impl C64FamilyMachine for C128 {
     /// two of them as it starts: the Commodore key, for C64 mode, and 40/80.
     /// The C64's ROMs stay in their sockets, and the control ports as they are.
     /// So does a C128 cartridge, with what its RAM, flash and EEPROM hold,
-    /// and the ROM in the internal socket.
+    /// the ROM in the internal socket, and the tape in its deck.
     fn keep_from_before_reset(&mut self, previous: &Self) {
         self.keep_keys(previous);
         self.set_c64_mode(previous.c64_mode().after_reset())
@@ -345,6 +362,7 @@ impl C64FamilyMachine for C128 {
         }
         self.set_c128_cartridge(cartridge);
         self.set_internal_rom(previous.internal_rom().cloned());
+        self.connect_datasette(previous.datasette().clone());
     }
 
     /// The cartridge stays in its slot, started afresh. A C128 one already has.
@@ -398,6 +416,23 @@ impl C64FamilyMachine for C128 {
             runtime.set_cartridge_image(Some(image.bytes.to_vec()));
             return Ok(());
         }
+        if slot == TAPE_SLOT {
+            if image.kind != MediaKind::Tape {
+                return Err(MachineError::UnsupportedMediaKind { kind: image.kind });
+            }
+            if image.writable {
+                // A blank tape for SAVE to record on.
+                runtime.machine_mut().insert_blank_writable_tape();
+                return Ok(());
+            }
+            return runtime
+                .machine_mut()
+                .load_tap_bytes(image.bytes)
+                .map_err(|reason| MachineError::InvalidMedia {
+                    slot: TAPE_SLOT.to_owned(),
+                    reason,
+                });
+        }
         runtime.load_drive_image(drive_in_slot(slot)?, image)
     }
 
@@ -411,7 +446,30 @@ impl C64FamilyMachine for C128 {
             runtime.machine_mut().set_internal_rom(None);
             return Ok(());
         }
+        if slot == TAPE_SLOT {
+            // As on the C64, whose deck cannot be emptied either.
+            return Err(MachineError::UnsupportedOperation {
+                operation: "eject_media",
+            });
+        }
         runtime.eject_drive(drive_in_slot(slot)?)
+    }
+
+    fn command(runtime: &mut C128Runtime, command: &ControlCommand) -> Result<(), MachineError> {
+        if crate::runtime::tape_plays_after(command)? {
+            runtime.machine_mut().play_tape();
+        } else {
+            runtime.machine_mut().stop_tape();
+        }
+        Ok(())
+    }
+
+    fn autoload_tape<Q: SessionQueryProvider<C128Runtime>>(
+        session: &mut HeadlessSession<C128Runtime, Q>,
+        slot: &str,
+        max_boot_frames: u32,
+    ) -> Result<TapeAutoloaded, LoaderError> {
+        crate::autoload::autoload_tape_step(session, slot, max_boot_frames)
     }
 
     fn alternate_framebuffer(&self) -> Option<(&[u32], u32, u32)> {
@@ -424,6 +482,8 @@ impl C64FamilyMachine for C128 {
 
     fn is_extra_key_name(name: &str) -> bool {
         is_40_80_key(name)
+            || name.eq_ignore_ascii_case("capslock")
+            || extra_key_position(name).is_some()
     }
 
     /// The KERNAL's 80-column screen: 25 rows of 80 at VDC address `$0000`.
@@ -452,8 +512,26 @@ impl C64FamilyMachine for C128 {
             "c128.vdc.text.lines" => json!(vdc_text_lines(c128)),
             "c128.c64_mode.active" => json!(c128.c64_mode().active()),
             "c128.c64_mode.roms_fitted" => json!(c128.c64_mode().has_roms()),
+            "tape.loaded" => json!(c128.datasette().is_loaded()),
+            "tape.motor_on" => json!(c128.datasette().motor_on()),
+            "tape.playing" => json!(c128.datasette().is_playing()),
+            "tape.pulse_count" => json!(c128.datasette().pulse_count()),
+            "tape.pulse_index" => json!(c128.datasette().pulse_index()),
+            "tape.sense" => json!(c128.datasette().sense_active()),
             _ => return crate::queries::drive_query(runtime, path),
         }))
+    }
+}
+
+impl C128Runtime {
+    /// The tape `SAVE` has recorded, as a `.tap` image, or `None` without a
+    /// blank tape in the deck.
+    ///
+    /// # Errors
+    ///
+    /// The recording cannot be written as TAP.
+    pub fn flush_tape_image(&self) -> Result<Option<Vec<u8>>, String> {
+        self.machine().flush_tape_image()
     }
 }
 
@@ -513,9 +591,7 @@ fn vdc_text_lines(c128: &C128) -> Vec<String> {
 
 /// Keys reach the matrix the C64 shares; the `40/80` key latches which
 /// screen the KERNAL comes up on at the next reset. Everything but a key is
-/// for the control ports, which are the C64's. The C128's extra keys (keypad,
-/// ESC, TAB, ALT, HELP, LINE FEED, NO SCROLL) are not wired into the machine
-/// yet, so those events are dropped.
+/// for the control ports, which are the C64's.
 pub(crate) fn apply_c128_input_event(machine: &mut C128, event: &InputEvent) {
     let InputEvent::Key { name, pressed } = event else {
         crate::input::apply_control_port_event(machine.control_ports_mut(), event);
@@ -524,6 +600,10 @@ pub(crate) fn apply_c128_input_event(machine: &mut C128, event: &InputEvent) {
     let name = name.as_ref();
     if let Some((row, col)) = crate::input::c64_key_position(name) {
         machine.keyboard_mut().set_key(row, col, *pressed);
+    } else if let Some((line, column)) = extra_key_position(name) {
+        machine.set_extra_key(line, column, *pressed);
+    } else if name.eq_ignore_ascii_case("capslock") {
+        machine.set_caps_lock(*pressed);
     } else if name.eq_ignore_ascii_case("shiftlock") {
         machine.keyboard_mut().set_shift_lock(*pressed);
     } else if name.eq_ignore_ascii_case("restore") {
@@ -535,6 +615,50 @@ pub(crate) fn apply_c128_input_event(machine: &mut C128, event: &InputEvent) {
     } else if is_40_80_key(name) {
         machine.set_80_column_key(*pressed);
     }
+}
+
+/// The keys a C64 does not have, by line K0-K2 and CIA 1 port B bit: the order
+/// of the KERNAL's own decoding table, from key code 64. The four cursor keys
+/// are the grey ones along the top.
+const EXTRA_KEYS: [[&str; 8]; 3] = [
+    [
+        "help", "keypad8", "keypad5", "tab", "keypad2", "keypad4", "keypad7", "keypad1",
+    ],
+    [
+        "escape",
+        "keypadplus",
+        "keypadminus",
+        "linefeed",
+        "keypadenter",
+        "keypad6",
+        "keypad9",
+        "keypad3",
+    ],
+    [
+        "alt",
+        "keypad0",
+        "keypadperiod",
+        "cursorup",
+        "cursordown",
+        "cursorleft",
+        "cursorright",
+        "noscroll",
+    ],
+];
+
+/// Where [`EXTRA_KEYS`] has a key, as its line and port B bit.
+fn extra_key_position(name: &str) -> Option<(u8, u8)> {
+    let name = if name.eq_ignore_ascii_case("esc") {
+        "escape"
+    } else {
+        name
+    };
+    (0..).zip(&EXTRA_KEYS).find_map(|(line, keys)| {
+        (0..)
+            .zip(keys)
+            .find(|(_, key)| name.eq_ignore_ascii_case(key))
+            .map(|(column, _)| (line, column))
+    })
 }
 
 /// The names the 40/80 DISPLAY key answers to.

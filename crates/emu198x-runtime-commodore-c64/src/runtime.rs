@@ -1428,6 +1428,28 @@ where
     }
 }
 
+/// Whether `command` leaves the datasette playing: its transport's start and
+/// stop are the only control commands the family has.
+pub(crate) fn tape_plays_after(command: &ControlCommand) -> Result<bool, MachineError> {
+    let ControlCommand::MediaTransport(command) = command else {
+        return Err(MachineError::UnsupportedOperation {
+            operation: command.operation_name(),
+        });
+    };
+    if command.slot.as_ref() != "tape-1" {
+        return Err(MachineError::UnknownMediaSlot {
+            slot: command.slot.as_ref().to_owned(),
+        });
+    }
+    match command.action {
+        MediaTransportAction::Start => Ok(true),
+        MediaTransportAction::Stop => Ok(false),
+        _ => Err(MachineError::UnsupportedOperation {
+            operation: "media-transport",
+        }),
+    }
+}
+
 impl C64Runtime {
     /// The C64's media slots: the datasette, the cartridge port and the
     /// drives on IEC devices 8-11.
@@ -1503,30 +1525,12 @@ impl C64Runtime {
 
     /// The C64's control commands: the datasette's transport.
     pub(crate) fn c64_command(&mut self, command: &ControlCommand) -> Result<(), MachineError> {
-        match command {
-            ControlCommand::MediaTransport(command) => {
-                if command.slot.as_ref() != "tape-1" {
-                    return Err(MachineError::UnknownMediaSlot {
-                        slot: command.slot.as_ref().to_owned(),
-                    });
-                }
-
-                match command.action {
-                    MediaTransportAction::Start => self.machine.play_tape(),
-                    MediaTransportAction::Stop => self.machine.stop_tape(),
-                    _ => {
-                        return Err(MachineError::UnsupportedOperation {
-                            operation: "media-transport",
-                        });
-                    }
-                }
-
-                Ok(())
-            }
-            _ => Err(MachineError::UnsupportedOperation {
-                operation: command.operation_name(),
-            }),
+        if tape_plays_after(command)? {
+            self.machine.play_tape();
+        } else {
+            self.machine.stop_tape();
         }
+        Ok(())
     }
 }
 

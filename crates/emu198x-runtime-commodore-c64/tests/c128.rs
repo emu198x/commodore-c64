@@ -123,7 +123,8 @@ fn the_c128_answers_shared_and_its_own_queries_but_not_the_c64s() {
         assert!(query(&c128, path).is_some(), "{path} answers");
     }
     assert_eq!(query(&c128, "drive8.attached"), Some(json!(false)));
-    for path in ["tape.loaded", "memory.port_data", "supercpu.present"] {
+    assert_eq!(query(&c128, "tape.loaded"), Some(json!(false)));
+    for path in ["memory.port_data", "supercpu.present"] {
         assert!(!paths.iter().any(|p| p == path), "{path} is not advertised");
         assert_eq!(query(&c128, path), None, "{path} is unknown");
     }
@@ -132,13 +133,19 @@ fn the_c128_answers_shared_and_its_own_queries_but_not_the_c64s() {
 }
 
 #[test]
-fn the_c128_has_no_tape_slot() {
+fn the_tape_slot_takes_only_a_c64_tap() {
     let mut c128 = C128Runtime::blank(C128Model::C128Pal);
     let mut media = MediaSet::new();
     media.push(MediaImage::new("tape-1", MediaKind::Tape, &[0; 4]));
     assert!(matches!(
         c128.load_media(&media),
-        Err(MachineError::UnknownMediaSlot { .. })
+        Err(MachineError::InvalidMedia { .. })
+    ));
+    let mut media = MediaSet::new();
+    media.push(MediaImage::new("tape-1", MediaKind::Disk, &[0; 4]));
+    assert!(matches!(
+        c128.load_media(&media),
+        Err(MachineError::UnsupportedMediaKind { .. })
     ));
 }
 
@@ -227,7 +234,7 @@ fn the_dispatcher_names_every_variant_and_reaches_the_c64_only_through_as_c64() 
 }
 
 #[test]
-fn the_c64_loaders_decline_a_c128() {
+fn the_basic_loader_declines_a_c128_and_the_tape_one_needs_a_tape() {
     let runtime = C64RuntimeKind::blank(C128Model::C128Pal.into());
     let mut session = HeadlessSession::new_with_query_provider(runtime, 1, C64SessionQueryProvider);
     assert!(matches!(
@@ -236,7 +243,7 @@ fn the_c64_loaders_decline_a_c128() {
     ));
     assert!(matches!(
         C64RuntimeKind::autoload_tape(&mut session, "tape-1", 1),
-        Err(LoaderError::Unsupported { .. })
+        Err(LoaderError::Failed(_))
     ));
 }
 
