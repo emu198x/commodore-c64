@@ -7,11 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.55.10](https://github.com/emu198x/commodore-c64/compare/emu198x-machine-commodore-c128-pal-v0.55.9...emu198x-machine-commodore-c128-pal-v0.55.10) - 2027-01-01
+## [0.56.0](https://github.com/emu198x/commodore-c64/compare/emu198x-machine-commodore-c128-pal-v0.55.9...emu198x-machine-commodore-c128-pal-v0.56.0) - 2027-01-01
 
 ### Dependencies
 
-- updated the following local packages: emu198x-common-commodore-c128
+- [**breaking**] updated the following local packages: emu198x-common-commodore-c128
 
 ## [0.55.9](https://github.com/emu198x/commodore-c64/compare/emu198x-machine-commodore-c128-pal-v0.55.8...emu198x-machine-commodore-c128-pal-v0.55.9) - 2027-01-01
 
