@@ -32,6 +32,31 @@ pub struct IecBus {
     #[serde(default)]
     drive_data_or_fold: [bool; DRIVE_COUNT],
     drive_port: u8,
+    /// The fast serial lines, which carry no state of their own: each device
+    /// drives them again after a restore.
+    #[serde(skip)]
+    fast: FastLines,
+}
+
+/// Who is pulling the fast serial bus's two lines low. SRQ is its clock, and
+/// carries a CIA's CNT; the data is a CIA's SP.
+///
+/// On the connector the data shares the slow bus's DATA line. They are kept
+/// apart here because each bus is idle while the other moves a byte.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct FastLines {
+    /// One bit for each drive, then one for the computer.
+    srq_low: u8,
+    data_low: u8,
+}
+
+impl FastLines {
+    const COMPUTER: u8 = 1 << DRIVE_COUNT;
+
+    fn drive(&mut self, device: u8, srq: bool, data: bool) {
+        self.srq_low = (self.srq_low & !device) | if srq { 0 } else { device };
+        self.data_low = (self.data_low & !device) | if data { 0 } else { device };
+    }
 }
 
 impl IecBus {
@@ -46,6 +71,7 @@ impl IecBus {
             drive_active: [false; DRIVE_COUNT],
             drive_data_or_fold: [false; DRIVE_COUNT],
             drive_port: DRIVE_READ_DATA | DRIVE_READ_CLOCK | DRIVE_READ_ATN,
+            fast: FastLines::default(),
         };
         bus.recompute_ports();
         bus
@@ -88,7 +114,34 @@ impl IecBus {
         self.drive_data[index] = 0xFF;
         self.drive_active[index] = false;
         self.drive_data_or_fold[index] = false;
+        self.fast.drive(1 << index, true, true);
         self.recompute_ports();
+    }
+
+    /// Sets the levels the computer drives onto the fast serial lines: its
+    /// CIA's CNT and SP, or both high while its buffers point inwards.
+    pub fn write_cpu_fast_lines(&mut self, srq: bool, data: bool) {
+        self.fast.drive(FastLines::COMPUTER, srq, data);
+    }
+
+    /// Sets the levels a drive drives onto the fast serial lines, as
+    /// [`Self::write_cpu_fast_lines`] does for the computer.
+    pub fn write_drive_fast_lines(&mut self, drive_number: u8, srq: bool, data: bool) {
+        if let Some(index) = Self::drive_index(drive_number) {
+            self.fast.drive(1 << index, srq, data);
+        }
+    }
+
+    /// Whether SRQ, the fast serial clock, is high.
+    #[must_use]
+    pub const fn fast_srq_high(&self) -> bool {
+        self.fast.srq_low == 0
+    }
+
+    /// Whether the fast serial data is high.
+    #[must_use]
+    pub const fn fast_data_high(&self) -> bool {
+        self.fast.data_low == 0
     }
 
     fn write_drive_port_b_folded(&mut self, drive_number: u8, port_b: u8, or_fold: bool) {
@@ -237,6 +290,19 @@ mod tests {
         bus.release_drive(8);
         assert_eq!(bus.cpu_port() & CPU_READ_DATA, CPU_READ_DATA);
         assert_eq!(bus.drive_bus(8), Some(0xFF));
+    }
+
+    #[test]
+    fn a_fast_line_is_high_only_while_nobody_pulls_it_low() {
+        let mut bus = IecBus::new();
+        assert!(bus.fast_srq_high() && bus.fast_data_high());
+        bus.write_cpu_fast_lines(false, true);
+        bus.write_drive_fast_lines(9, false, false);
+        bus.write_cpu_fast_lines(true, true);
+        assert!(!bus.fast_srq_high() && !bus.fast_data_high());
+        assert_eq!(bus.cpu_port(), IecBus::new().cpu_port());
+        bus.release_drive(9);
+        assert!(bus.fast_srq_high() && bus.fast_data_high());
     }
 
     #[test]
