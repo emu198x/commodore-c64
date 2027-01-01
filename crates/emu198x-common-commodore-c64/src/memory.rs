@@ -126,8 +126,8 @@ impl C64Memory {
         self.cartridge.easyflash_registers()
     }
 
-    /// Gives the cartridge a CPU write, for its flash chips or RAM. The RAM
-    /// underneath takes the byte too.
+    /// Gives the cartridge a CPU write, for its flash chips or RAM. Whether the
+    /// RAM underneath takes the byte too is up to [`Self::cpu_write`].
     pub(crate) fn cartridge_rom_write(&mut self, addr: u16, value: u8) {
         self.cartridge.rom_write(addr, self.effective_port(), value);
     }
@@ -238,11 +238,12 @@ impl C64Memory {
         self.selected(0xE000) == Selected::Kernal
     }
 
-    /// Returns `true` when I/O is visible at `$D000-$DFFF`.
+    /// Returns `true` when I/O is visible at `$D000-$DFFF`, as it always is in
+    /// Ultimax mode.
     #[must_use]
     pub const fn is_io_visible(&self) -> bool {
         matches!(
-            pla::select(self.effective_port(), false, 0xD000),
+            pla::select(self.effective_port(), self.cartridge.ultimax(), 0xD000),
             Selected::Io
         )
     }
@@ -255,7 +256,7 @@ impl C64Memory {
     #[must_use]
     pub const fn is_character_rom_visible_to_cpu(&self) -> bool {
         matches!(
-            pla::select(self.effective_port(), false, 0xD000),
+            pla::select(self.effective_port(), self.cartridge.ultimax(), 0xD000),
             Selected::CharacterRom
         )
     }
@@ -267,9 +268,17 @@ impl C64Memory {
         pla::select(self.effective_port(), ultimax, addr)
     }
 
-    /// CPU-visible read with ROM overlays applied.
+    /// CPU-visible read with ROM overlays applied. Where Ultimax mode leaves
+    /// nothing connected it reads `$FF`, since the byte on the bus there is not
+    /// this memory's to know.
     #[must_use]
     pub fn cpu_read(&self, addr: u16) -> u8 {
+        self.cpu_read_over(addr, 0xFF)
+    }
+
+    /// [`Self::cpu_read`], with `floating` the byte left on the data bus, which
+    /// the CPU reads where nothing answers.
+    pub(crate) fn cpu_read_over(&self, addr: u16, floating: u8) -> u8 {
         // Cartridge ROM overlays the CPU map first (ROML $8000, ROMH $A000/$E000).
         if addr >= 0x8000
             && !(0xD000..=0xDFFF).contains(&addr)
@@ -284,18 +293,30 @@ impl C64Memory {
                 Selected::Basic => self.basic_rom[usize::from(addr - 0xA000)],
                 Selected::CharacterRom => self.character_rom[usize::from(addr - 0xD000)],
                 Selected::Kernal => self.kernal_rom[usize::from(addr - 0xE000)],
-                Selected::Ram | Selected::Io => self.ram[usize::from(addr)],
+                // Live I/O is the machine's; this is the RAM under it.
+                Selected::Io => self.ram[usize::from(addr)],
+                Selected::Ram if self.ram_answers(addr) => self.ram[usize::from(addr)],
+                Selected::Ram => floating,
             },
         }
     }
 
+    /// Whether RAM answers the CPU at `addr`, as it does everywhere but in
+    /// Ultimax mode.
+    fn ram_answers(&self, addr: u16) -> bool {
+        // The first 4 KB is there in every mode, so spare it the lookup.
+        addr < 0x1000 || pla::ram_answers(self.cartridge.ultimax(), addr)
+    }
+
     /// CPU-visible write. ROM areas still write through to underlying RAM,
-    /// matching real hardware.
+    /// matching real hardware, except in Ultimax mode, which has RAM only at
+    /// `$0000-$0FFF`.
     pub fn cpu_write(&mut self, addr: u16, value: u8) {
         match addr {
             0x0000 => self.port_ddr = value,
             0x0001 => self.port_data = value,
-            _ => self.ram[usize::from(addr)] = value,
+            _ if self.ram_answers(addr) => self.ram[usize::from(addr)] = value,
+            _ => {}
         }
     }
 

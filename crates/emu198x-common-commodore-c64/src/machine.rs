@@ -233,17 +233,23 @@ impl C64 {
     /// [`cpu_read`](Self::cpu_read) — never touches live I/O registers (whose
     /// reads can clear latches and so on). The byte returned for the
     /// `$D000`–`$DFFF` window is the banked RAM / character ROM underneath.
+    /// Where an Ultimax cartridge leaves nothing connected, it is the byte the
+    /// VIC-II last fetched in Phi1.
     /// Adequate for the disassembler and memory inspector, whose addresses
     /// point into RAM or ROM, not live I/O.
     #[must_use]
     pub fn peek(&self, addr: u16) -> u8 {
-        self.memory.cpu_read(addr)
+        self.memory.cpu_read_over(addr, self.vic.phi1_data())
     }
 
     /// Debugger write to CPU-visible RAM, honoring banking. The byte lands in
-    /// the RAM beneath any ROM or I/O without triggering I/O side effects.
+    /// the RAM beneath any ROM or I/O without triggering I/O side effects, and
+    /// in the RAM an Ultimax cartridge hides from the CPU.
     pub fn poke(&mut self, addr: u16, value: u8) {
-        self.memory.cpu_write(addr, value);
+        match addr {
+            0x0000 | 0x0001 => self.memory.cpu_write(addr, value),
+            _ => self.memory.ram_write(addr, value),
+        }
     }
 
     /// Runs exactly one whole CPU instruction, returning the `phi2` cycles
@@ -1020,6 +1026,10 @@ impl C64 {
     }
 
     /// CPU-visible read through banked memory and the current board I/O state.
+    ///
+    /// Where nothing answers, in most of the map in Ultimax mode, the CPU reads
+    /// the byte the VIC-II fetched in the Phi1 half of this cycle, as it does
+    /// from unclaimed `$DE00-$DFFF`.
     pub fn cpu_read(&mut self, addr: u16) -> u8 {
         if addr == 0x0001 {
             return self.cpu_port_read();
@@ -1027,7 +1037,7 @@ impl C64 {
         if (0xD000..=0xDFFF).contains(&addr) && self.memory.is_io_visible() {
             return self.io_read(addr);
         }
-        self.memory.cpu_read(addr)
+        self.memory.cpu_read_over(addr, self.vic.phi1_data())
     }
 
     /// CPU-visible read through banked memory and one shared IEC bus.
@@ -1041,7 +1051,7 @@ impl C64 {
             }
             return self.io_read(addr);
         }
-        self.memory.cpu_read(addr)
+        self.memory.cpu_read_over(addr, self.vic.phi1_data())
     }
 
     /// CPU-visible write through banked memory and the current board I/O state.
@@ -1055,8 +1065,8 @@ impl C64 {
             return;
         }
         // EasyFlash: a write to a mapped ROM window also drives the flash
-        // chip's command state machine (the RAM underneath still takes the
-        // byte, as for any ROM window).
+        // chip's command state machine. The RAM underneath takes the byte as
+        // well, as for any ROM window, unless the cartridge is in Ultimax mode.
         self.memory.cartridge_rom_write(addr, value);
         self.memory.cpu_write(addr, value);
         if matches!(addr, 0x0000 | 0x0001) {
@@ -1469,6 +1479,175 @@ mod tests {
         machine.tick();
         assert!(!machine.cpu().nmi, "register bit 6 releases the freeze NMI");
         assert_eq!(machine.cpu_read(0xA000), 0xB3, "16K ROMH restored at $A000");
+    }
+
+    /// Every cartridge that can select Ultimax mode, in it, with `$80` in all of
+    /// its ROM.
+    fn ultimax_machines() -> [(&'static str, C64); 4] {
+        let machine = |crt: &[u8]| {
+            let mut machine = stub_machine(C64Model::PalBreadbin);
+            machine.insert_crt_bytes(crt).expect("cartridge");
+            machine
+        };
+        // Generic: ROML in the first packet and ROMH in a second.
+        let mut generic = build_crt(1, 0, 0x8000, &[0x80; 0x2000]);
+        let chip = generic.len() - 0x2010;
+        generic.extend_from_within(chip..);
+        generic[chip + 0x2010 + 12] = 0xE0;
+        let mut easyflash = generic.clone();
+        easyflash[0x17] = 32;
+        let action_replay = build_freeze_crt(1, 0, 0, &[&[0x80; 0x2000][..]; 4]);
+        let final_cartridge = build_freeze_crt(3, 1, 1, &[&[0x80; 0x4000][..]; 4]);
+        let mut machines = [
+            ("generic", machine(&generic)),
+            ("EasyFlash", machine(&easyflash)),
+            ("Action Replay", machine(&action_replay)),
+            ("Final Cartridge III", machine(&final_cartridge)),
+        ];
+        for (_, machine) in &mut machines[2..] {
+            machine.set_cart_freeze(true);
+        }
+        for (name, machine) in &machines {
+            assert!(machine.memory.cartridge.ultimax(), "{name}");
+        }
+        machines
+    }
+
+    const ULTIMAX_HOLES: [u16; 8] = [
+        0x1000, 0x3FFF, 0x4000, 0x7FFF, 0xA000, 0xBFFF, 0xC000, 0xCFFF,
+    ];
+
+    #[test]
+    fn ultimax_reads_the_phi1_byte_where_nothing_is_connected() {
+        for (name, mut machine) in ultimax_machines() {
+            for addr in ULTIMAX_HOLES {
+                machine.memory.ram_write(addr, 0x42);
+            }
+            machine.memory.ram_write(0x0FFF, 0x42);
+            // Sprite pointers, which the VIC-II fetches from RAM on every line.
+            for addr in 0x03F8..0x0400 {
+                machine.memory.ram_write(addr, addr as u8);
+            }
+            let mut bus = IecBus::new();
+            let mut seen = std::collections::BTreeSet::new();
+            for _ in 0..63 {
+                machine.tick();
+                let phi1 = machine.vic().phi1_data();
+                seen.insert(phi1);
+                for addr in ULTIMAX_HOLES {
+                    assert_eq!(machine.cpu_read(addr), phi1, "{name} ${addr:04X}");
+                    let shared = machine.cpu_read_with_iec_bus(addr, &mut bus);
+                    assert_eq!(shared, phi1, "{name} ${addr:04X}");
+                    assert_eq!(machine.peek(addr), phi1, "{name} ${addr:04X}");
+                }
+                assert_eq!(machine.cpu_read(0x0FFF), 0x42, "{name}");
+            }
+            assert!(seen.len() > 8 && !seen.contains(&0x42), "{name} {seen:?}");
+        }
+    }
+
+    #[test]
+    fn ultimax_writes_reach_only_the_first_4_kb_of_ram() {
+        for (name, mut machine) in ultimax_machines() {
+            let mut bus = IecBus::new();
+            let hidden = [0x8000, 0x9FFF, 0xE000, 0xFFFF]
+                .into_iter()
+                .chain(ULTIMAX_HOLES);
+            for addr in hidden.chain([0x0002, 0x0FFF]) {
+                let write = if addr < 0x1000 { 0x99 } else { 0x42 };
+                machine.memory.ram_write(addr, 0x42);
+                machine.cpu_write(addr, 0x99);
+                assert_eq!(machine.memory.ram_read(addr), write, "{name} ${addr:04X}");
+                machine.memory.ram_write(addr, 0x42);
+                machine.cpu_write_with_iec_bus(addr, 0x99, &mut bus);
+                assert_eq!(machine.memory.ram_read(addr), write, "{name} ${addr:04X}");
+                // A debugger still reaches the RAM the cartridge hides.
+                machine.poke(addr, 0x77);
+                assert_eq!(machine.memory.ram_read(addr), 0x77, "{name} ${addr:04X}");
+            }
+            // Without the cartridge the RAM is back.
+            machine.remove_cartridge();
+            machine.cpu_write(0xC000, 0x99);
+            assert_eq!(machine.cpu_read(0xC000), 0x99, "{name}");
+            assert_eq!(machine.cpu_read(0x1000), 0x77, "{name}");
+        }
+    }
+
+    /// A freezer's RAM and an EasyFlash's flash chips take the writes that the
+    /// C64's RAM doesn't.
+    #[test]
+    fn ultimax_writes_still_reach_the_cartridge() {
+        let [_, (_, mut easyflash), (_, mut action_replay), _] = ultimax_machines();
+        action_replay.cpu_write(0x8123, 0x5A);
+        assert_eq!(action_replay.cpu_read(0x8123), 0x5A);
+
+        // Erased flash above the image: program a byte of bank 1 in each chip.
+        easyflash.cpu_write(0xDE00, 0x01);
+        for window in [0x8000, 0xE000] {
+            assert_eq!(easyflash.cpu_read(window + 0x1000), 0xFF);
+            for (offset, value) in [(0x555, 0xAA), (0x2AA, 0x55), (0x555, 0xA0), (0x1000, 0x5A)] {
+                easyflash.cpu_write(window + offset, value);
+            }
+            assert_eq!(easyflash.cpu_read(window + 0x1000), 0x5A);
+        }
+    }
+
+    #[test]
+    fn ultimax_keeps_the_io_chips_whatever_the_port_holds() {
+        for (name, mut machine) in ultimax_machines() {
+            for port in 0x30..=0x37 {
+                machine.cpu_write(0x0001, port);
+                let colour = port & 7;
+                machine.memory.ram_write(0xD020, 0x42);
+                machine.cpu_write(0xD020, colour);
+                assert_eq!(
+                    machine.cpu_read(0xD020) & 0x0F,
+                    colour,
+                    "{name} ${port:02X}"
+                );
+                assert_eq!(
+                    machine.vic_register(0x20) & 0x0F,
+                    colour,
+                    "{name} ${port:02X}"
+                );
+                assert_eq!(machine.memory.ram_read(0xD020), 0x42, "{name} ${port:02X}");
+                assert!(!machine.memory.is_character_rom_visible_to_cpu(), "{name}");
+            }
+        }
+    }
+
+    /// A generic cartridge with no ROM in one window leaves that one floating
+    /// too: the PLA has turned the RAM off for it.
+    #[test]
+    fn an_empty_ultimax_window_is_not_ram() {
+        let mut machine = stub_machine(C64Model::PalBreadbin);
+        let crt = build_crt(1, 0, 0xE000, &[0x80; 0x2000]);
+        machine.insert_crt_bytes(&crt).expect("ROMH only");
+        machine.memory.ram_write(0x8000, 0x42);
+        machine.tick();
+        assert_ne!(machine.vic().phi1_data(), 0x42);
+        assert_eq!(machine.cpu_read(0x8000), machine.vic().phi1_data());
+    }
+
+    /// An REU beside the cartridge goes through the same map.
+    #[test]
+    fn a_reu_transfer_finds_no_ram_in_ultimax_mode() {
+        let [(_, mut machine), ..] = ultimax_machines();
+        machine.attach_reu(128);
+        for addr in [0x0800, 0xC000] {
+            machine.memory.ram_write(addr, 0x42);
+            program_reu(&mut machine, addr, 0x000000, 1);
+            run_reu(&mut machine, 0x90); // stash
+            machine.memory.ram_write(addr, 0x43);
+            program_reu(&mut machine, addr, 0x000000, 1);
+            run_reu(&mut machine, 0x91); // fetch
+            let fetched = machine.memory.ram_read(addr);
+            assert_eq!(fetched, if addr < 0x1000 { 0x42 } else { 0x43 });
+        }
+        program_reu(&mut machine, 0x0800, 0x000000, 1);
+        run_reu(&mut machine, 0x91);
+        // What the stash read at $C000 was the byte on the bus, not the RAM.
+        assert_ne!(machine.memory.ram_read(0x0800), 0x42);
     }
 
     #[test]

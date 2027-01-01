@@ -201,29 +201,30 @@ impl CartridgePort {
 
     /// Whether the cartridge pulls `/EXROM` and `/GAME` low, in that order.
     #[must_use]
-    pub fn lines(&self) -> (bool, bool) {
+    pub const fn lines(&self) -> (bool, bool) {
         if let Some(cart) = &self.freeze_cart {
             return cart.lines();
         }
         if let Some(ef) = &self.easyflash {
             return ef.lines();
         }
-        self.cartridge
-            .as_ref()
-            .map_or((false, false), Cartridge::lines)
+        match &self.cartridge {
+            Some(cart) => cart.lines(),
+            None => (false, false),
+        }
     }
 
     /// Whether the lines select Ultimax mode, `/GAME` low and `/EXROM` high,
-    /// which takes BASIC and the KERNAL out of the map.
+    /// which takes BASIC, the KERNAL and most of the RAM out of the map.
     #[must_use]
-    pub fn ultimax(&self) -> bool {
+    pub const fn ultimax(&self) -> bool {
         if let Some(cart) = &self.freeze_cart {
             return cart.ultimax();
         }
         if let Some(ef) = &self.easyflash {
             return ef.ultimax();
         }
-        self.lines() == (false, true)
+        matches!(self.lines(), (false, true))
     }
 
     /// Which of the cartridge's ROM windows `addr` is in, if it is mapped.
@@ -275,7 +276,8 @@ impl CartridgePort {
     }
 
     /// A CPU write at `addr`, which reaches a cartridge's flash chips or RAM if
-    /// they are mapped there. The machine's own RAM takes the byte as well.
+    /// they are mapped there. The machine's own RAM takes the byte as well, except
+    /// in Ultimax mode.
     pub fn rom_write(&mut self, addr: u16, port: u8, value: u8) {
         if addr < 0x8000 || (self.freeze_cart.is_none() && self.easyflash.is_none()) {
             return;
