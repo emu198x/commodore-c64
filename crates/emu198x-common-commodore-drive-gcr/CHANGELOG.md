@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.55.1](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-drive-gcr-v0.55.0...emu198x-common-commodore-drive-gcr-v0.55.1) - 2027-01-01
+
+### Added
+
+- *(drives)* talk fast serial, and run a 1571 at 2 MHz
+
 ## [0.55.0](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-drive-gcr-v0.54.1...emu198x-common-commodore-drive-gcr-v0.55.0) - 2026-12-23
 
 ### Added
