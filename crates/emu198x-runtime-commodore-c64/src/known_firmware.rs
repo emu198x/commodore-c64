@@ -51,8 +51,19 @@ pub(crate) const C64: &[KnownFirmware] = &with_drives::<5, { 5 + DRIVES.len() }>
     ),
 ]);
 
-/// The C128's own ROMs, revision 4 then revision 2, then the drives'.
-pub(crate) const C128: &[KnownFirmware] = &with_drives::<7, { 7 + DRIVES.len() }>([
+/// The C128's own ROMs, revision 4 then revision 2, then the drives'. C64
+/// mode's are the C64's, or the halves of the one chip a C128 has them in.
+pub(crate) const C128: &[KnownFirmware] = &with_drives::<11, { 11 + DRIVES.len() }>([
+    KnownFirmware::new(
+        "commodore-c64-basic-rom",
+        &[DumpPart::whole("251913-01.u32", 0x4000, C64_MODE_CHIP).slice(0, 0x2000)],
+    ),
+    KnownFirmware::new(
+        "commodore-c64-kernal-rom",
+        &[DumpPart::whole("251913-01.u32", 0x4000, C64_MODE_CHIP).slice(0x2000, 0x2000)],
+    ),
+    C64[3],
+    C64[0],
     KnownFirmware::new(
         "commodore-c128-kernal-rom",
         &[DumpPart::whole(
@@ -110,6 +121,9 @@ pub(crate) const C128: &[KnownFirmware] = &with_drives::<7, { 7 + DRIVES.len() }
         )],
     ),
 ]);
+
+/// The C128's 16 KB ROM of C64 BASIC (901226-01) and KERNAL (901227-03).
+const C64_MODE_CHIP: &str = "765372a0e16cbb0adf23a07b80f6b682b39fbf88";
 
 /// The drives' DOS ROMs, newest revision first for each drive.
 const DRIVES: [KnownFirmware; 11] = [

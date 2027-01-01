@@ -1,9 +1,9 @@
 //! The 8722 MMU: which ROM, RAM bank or I/O a C128-mode address reaches.
 //!
 //! Register by register this follows VICE's `c128mmu.c`, and the address map
-//! follows its `c128meminit.c`, `c128mem.c` and `z80mem.c`. C64 mode, where
-//! the MMU steps aside for the C64's own PLA, is not modelled yet: the mode
-//! bit is held, but the map stays the C128's.
+//! follows its `c128meminit.c`, `c128mem.c` and `z80mem.c`. In C64 mode the
+//! registers leave the map and the C64's PLA decodes memory, but the MMU still
+//! picks the RAM bank ([`Mmu::ram_address`]).
 //!
 //! The registers are at `$D500-$D50B` while I/O is mapped in, and the first
 //! five also at `$FF00-$FF04` in every configuration:
@@ -52,6 +52,10 @@ pub(crate) enum Target {
     ColourRam(u16),
     /// An MMU register through `$FF00-$FF04`.
     MmuMirror(u8),
+    /// BASIC V2 at `$A000-$BFFF`, in C64 mode.
+    C64Basic(u16),
+    /// The C64's KERNAL at `$E000-$FFFF`, in C64 mode.
+    C64Kernal(u16),
 }
 
 /// A write to the MMU that the machine has to act on.
@@ -59,6 +63,8 @@ pub(crate) enum Target {
 pub(crate) enum MmuEvent {
     /// MCR bit 0 changed: the other CPU now has the bus.
     CpuSwitched,
+    /// MCR bit 6 was set: the machine is in C64 mode until a reset.
+    C64Mode,
 }
 
 /// The 8722 MMU.
@@ -102,6 +108,11 @@ impl Mmu {
         self.key_80_columns = down;
     }
 
+    /// Whether the 40/80 DISPLAY key is down.
+    pub(crate) fn key_80_columns(&self) -> bool {
+        self.key_80_columns
+    }
+
     /// Read a register, as at `$D500 + reg`.
     pub(crate) fn read(&self, reg: u8) -> u8 {
         match reg {
@@ -134,6 +145,9 @@ impl Mmu {
             5 => {
                 let switched = (self.regs[5] ^ value) & 0x01 != 0;
                 self.regs[5] = value;
+                if value & 0x40 != 0 {
+                    return Some(MmuEvent::C64Mode);
+                }
                 return switched.then_some(MmuEvent::CpuSwitched);
             }
             0..=6 => self.regs[index] = value,

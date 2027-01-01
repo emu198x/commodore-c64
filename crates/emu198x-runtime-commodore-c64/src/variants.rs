@@ -173,6 +173,11 @@ pub trait C64FamilyMachine: Sized + 'static {
     fn snapshot_extras(&self) -> Option<Vec<u8>> {
         None
     }
+    /// The save version that carries this machine's
+    /// [`Self::snapshot_extras`].
+    fn extras_version() -> u32 {
+        crate::snapshot::EXTRAS_VERSION
+    }
     /// Restore the machine from snapshot state and its
     /// [`Self::snapshot_extras`].
     ///

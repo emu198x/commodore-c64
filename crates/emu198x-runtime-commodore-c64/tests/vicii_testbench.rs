@@ -20,10 +20,10 @@ use common::local_rom_firmware;
 use emu198x_common_commodore_c64::timing::{TIMING_NTSC_BREADBIN, TIMING_PAL_BREADBIN};
 use emu198x_mos_vic_ii::{FB_HEIGHT, FB_WIDTH};
 use emu198x_runtime_commodore_c64::{
-    C64Runtime, C64SessionQueryProvider, DEFAULT_INTER_CHAR_FRAMES, DEFAULT_KEY_HOLD_FRAMES,
-    DEFAULT_TYPE_SETTLE_FRAMES, Model, type_string,
+    C64Runtime, C64SessionQueryProvider, C128Model, C128Runtime, DEFAULT_INTER_CHAR_FRAMES,
+    DEFAULT_KEY_HOLD_FRAMES, DEFAULT_TYPE_SETTLE_FRAMES, Model, press_key, type_string,
 };
-use emu198x_shell::HeadlessSession;
+use emu198x_shell::{FamilyRuntime, HeadlessSession};
 use sha2::{Digest, Sha256};
 
 /// The explicitly configured testbench, or the conventional per-user staging
@@ -1284,6 +1284,63 @@ fn diff_by_row() {
         worst.1,
         worst.0 * 100.0
     );
+}
+
+/// Load and run `prg` on a PAL C128 in C64 mode, entered with the Commodore
+/// key held from power-on, and return its picture after `settle_frames`.
+fn run_testprog_in_c64_mode(rel_prg: &str, settle_frames: u32) -> Vec<u32> {
+    let prg = std::fs::read(testbench_dir().expect("checked").join(rel_prg)).expect("program");
+    let runtime = C128Runtime::from_firmware(C128Model::C128Pal, &common::c128::real_firmware())
+        .expect("real C128 and C64 firmware");
+    let mut session = HeadlessSession::new_with_query_provider(
+        runtime,
+        u64::from(TIMING_PAL_BREADBIN.cycles_per_frame),
+        C64SessionQueryProvider,
+    );
+    press_key(&mut session, "commodore", 20).expect("boot");
+    session.run_frames(150).expect("boot");
+    assert!(session.machine().machine().c64_mode().active());
+    session.machine_mut().load_prg_bytes(&prg).expect("load");
+    type_string(
+        &mut session,
+        "RUN\n",
+        DEFAULT_KEY_HOLD_FRAMES,
+        DEFAULT_TYPE_SETTLE_FRAMES,
+    )
+    .expect("RUN");
+    session.run_frames(settle_frames).expect("settle");
+    session.machine().machine().framebuffer().to_vec()
+}
+
+/// A C128 in C64 mode draws the sprite split programs as a C64C does.
+///
+/// No one has published what an 8566 draws for these. Commodore describes the
+/// C128's VIC as the C64's with two registers added, and split-tests/modesplit
+/// photographs an 8564 making the 8562's grey dots, so the 8565's references
+/// are the ones to expect. The two programs VICE draws differently from its own
+/// references are left out, as in the test below.
+#[test]
+#[ignore = "FIXTURE: requires the C128 ROMs, C64 ROMs and VIC-II testbench"]
+fn sprite_splits_on_a_c128_in_c64_mode_match_the_8565() {
+    let dir = testbench_dir().expect("VIC-II testbench");
+    let mut compared = 0;
+    for entry in std::fs::read_dir(dir.join("spritesplit/references")).expect("references") {
+        let path = entry.expect("entry").path();
+        let file = path.file_name().expect("name").to_string_lossy();
+        let Some(name) = file.strip_suffix(".prg-8565.png") else {
+            continue;
+        };
+        if matches!(name, "ss-mc-hires" | "ss-mc-hires-exp") {
+            continue;
+        }
+        let reference = decode_reference_png(&path);
+        let fb = run_testprog_in_c64_mode(&format!("spritesplit/{name}.prg"), 60);
+        let comparison = compare_indexed(&fb, &reference, VICE_CROP_X, VICE_CROP_Y);
+        let mismatches = indexed_mismatches(&comparison, &reference);
+        assert!(mismatches.is_empty(), "{name}: {} dots", mismatches.len());
+        compared += 1;
+    }
+    assert_eq!(compared, 15);
 }
 
 /// All 17 sprite split programs, on both PAL chip families. Each rewrites one

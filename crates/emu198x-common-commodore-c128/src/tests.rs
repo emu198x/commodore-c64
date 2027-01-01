@@ -268,3 +268,124 @@ fn port_pins_without_a_pull_up_read_low_as_inputs() {
     c128.memory.port_data = 0x37;
     assert_eq!(c128.peek(1), 0x77);
 }
+
+/// Like [`handover_roms`], but the Z80 BIOS sets MCR bit 6 as well, as the
+/// real one does for the Commodore key or a C64 cartridge.
+fn c64_mode_machine() -> C128 {
+    let mut roms = handover_roms();
+    roms.0[0x1004] = 0xF1;
+    roms.3[..0x1000].fill(0x64);
+    roms.3[0x1000..].fill(0x28);
+    let mut c128 = machine(&roms);
+    let mut kernal = vec![0xEE; 0x2000];
+    kernal[..3].copy_from_slice(&[0x4C, 0x00, 0xE0]);
+    kernal[0x1FFC..0x1FFE].copy_from_slice(&[0x00, 0xE0]);
+    c128.set_c64_mode(C64Mode::with_roms(&[0xBB; 0x2000], &kernal).expect("ROMs"))
+        .expect("ROMs");
+    assert!(!c128.c64_mode().active());
+    assert_eq!(c128.memory.char_rom(0), 0x28, "the C128's characters");
+    for _ in 0..400 {
+        c128.tick();
+    }
+    assert!(c128.c64_mode().active());
+    c128
+}
+
+fn set_port(c128: &mut C128, value: u8) {
+    c128.write_8502(0, 0x2F);
+    c128.write_8502(1, value);
+}
+
+#[test]
+fn c64_mode_has_the_c64s_memory_map() {
+    let mut c128 = c64_mode_machine();
+    for addr in [0x4000, 0x8000, 0xA000, 0xC000, 0xD000, 0xE100, 0xFF00] {
+        c128.ram_write(addr, 0x11);
+    }
+    set_port(&mut c128, 0x37);
+    for (addr, value) in [
+        (0x4000, 0x11),
+        (0x8000, 0x11),
+        (0xA000, 0xBB),
+        (0xC000, 0x11),
+        (0xE100, 0xEE),
+        (0xFF00, 0xEE),
+    ] {
+        assert_eq!(c128.peek(addr), value, "${addr:04X}");
+    }
+    // A write to $FF00-$FF04 is an ordinary one, to the RAM under the KERNAL.
+    c128.write_8502(0xFF00, 0x3F);
+    assert_eq!(c128.peek(0xA000), 0xBB);
+    assert_eq!(c128.ram(0xFF00), 0x3F);
+    set_port(&mut c128, 0x33);
+    assert_eq!(c128.peek(0xD000), 0x64, "the C64's characters");
+    set_port(&mut c128, 0x30);
+    for addr in [0xA000, 0xD000, 0xE100] {
+        assert_eq!(c128.peek(addr), 0x11, "${addr:04X}");
+    }
+}
+
+#[test]
+fn only_a_reset_leaves_c64_mode() {
+    let mut c128 = c64_mode_machine();
+    set_port(&mut c128, 0x37);
+    // The MMU is not there to be read or written.
+    for reg in 0..=0xFF {
+        let addr = 0xD500 + reg;
+        assert_eq!(c128.read_8502(addr), c128.vic.phi1_data());
+        c128.write_8502(addr, 0xB0);
+    }
+    assert!(c128.c64_mode().active());
+    assert!(c128.running_8502(), "and the Z80 does not come back");
+    assert_eq!(c128.peek(0xA000), 0xBB);
+    let after = c128.c64_mode().after_reset();
+    assert!(!after.active());
+    assert!(after.has_roms());
+}
+
+/// Port bits 0-2 bank the colour RAM and the VIC's characters in C128 mode. In
+/// C64 mode they are the C64's LORAM, HIRAM and CHAREN and do neither.
+#[test]
+fn c64_mode_has_one_colour_bank_and_characters_in_vic_banks_0_and_2() {
+    let mut c128 = c64_mode_machine();
+    c128.memory.colour[0x10] = 0x05;
+    c128.memory.colour[0x410] = 0x0A;
+    for port in 0x30..=0x37 {
+        set_port(&mut c128, port);
+        assert_eq!(c128.memory.read_colour(0x10), 0x05, "port ${port:02X}");
+        for bank in 0..4u16 {
+            assert_eq!(
+                c128.memory.is_character_rom((bank << 14) | 0x1000),
+                bank == 0 || bank == 2,
+                "port ${port:02X}, bank {bank}"
+            );
+        }
+        assert_eq!(c128.memory.read_vram(0x1000), 0x64);
+    }
+    set_port(&mut c128, 0x35);
+    c128.write_8502(0xD811, 0x07);
+    assert_eq!(c128.memory.colour[0x11], 0x07);
+}
+
+/// The configuration register's RAM bank holds in C64 mode, and nothing there
+/// can change it.
+#[test]
+fn c64_mode_keeps_the_ram_bank_it_was_entered_with() {
+    let mut c128 = machine(&handover_roms());
+    c128.io_write(0xD500, 0x40);
+    c128.io_write(0xD505, 0xF7);
+    set_port(&mut c128, 0x37);
+    c128.write_8502(0x2000, 0x99);
+    assert_eq!(c128.ram(0x1_2000), 0x99);
+    c128.write_8502(0xD500, 0x00);
+    assert_eq!(c128.peek(0x2000), 0x99);
+}
+
+#[test]
+fn a_prg_in_c64_mode_moves_basic_v2s_pointer() {
+    let mut c128 = c64_mode_machine();
+    let prg = [0x01, 0x08, 0x07, 0x08, 0x0A, 0x00, 0x80, 0x00, 0x00, 0x00];
+    assert_eq!(c128.load_prg(&prg), Ok(0x0801));
+    assert_eq!([c128.ram(0x2D), c128.ram(0x2E)], [0x09, 0x08]);
+    assert_eq!(c128.ram(0x1210), 0, "BASIC 7.0's is left alone");
+}

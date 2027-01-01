@@ -41,3 +41,33 @@ fn a_c128_finds_its_roms_beside_inside_or_next_to_the_c64s() {
     }
     std::fs::remove_dir_all(&root).expect("remove the test folders");
 }
+
+/// C64 mode's two ROMs are the C64's, found from either folder. A C128 is
+/// complete without them.
+#[test]
+fn a_c128_finds_the_c64s_roms_from_either_folder() {
+    let root = std::env::temp_dir().join(format!("emu198x-c64-mode-roms-{}", std::process::id()));
+    let (c64, c128) = (root.join("commodore-c64"), root.join("commodore-c128"));
+    for (folder, roms) in [(&c128, &ROMS[..]), (&c64, &["basic.rom", "kernal.rom"][..])] {
+        std::fs::create_dir_all(folder).expect("a folder");
+        let found_from = |dir: &Path| {
+            let overrides = FirmwareOverrides {
+                dir: Some(dir.to_owned()),
+                ..FirmwareOverrides::default()
+            };
+            resolve_firmware::<C64RuntimeKind>(C128Model::C128Pal.into(), &overrides)
+                .expect("the C128's ROMs")
+                .into_iter()
+                .filter(|(id, _)| id.starts_with("commodore-c64-"))
+                .count()
+        };
+        for rom in roms {
+            std::fs::write(folder.join(rom), []).expect("a ROM file");
+        }
+        let fitted = if folder == &c64 { 2 } else { 0 };
+        assert_eq!(found_from(&c128), fitted);
+        std::fs::create_dir_all(&c64).expect("a folder");
+        assert_eq!(found_from(&c64), fitted);
+    }
+    std::fs::remove_dir_all(&root).expect("remove the test folders");
+}

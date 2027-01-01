@@ -1,4 +1,4 @@
-//! The Commodore 128 in C128 mode, on 40 or 80 columns.
+//! The Commodore 128 in C128 mode, on 40 or 80 columns, and in C64 mode.
 //!
 //! Two CPUs share one bus. At power-on the Z80 has it and runs its BIOS,
 //! which hands the bus to the 8502 by setting the MMU's MCR bit 0; the 8502
@@ -10,14 +10,24 @@
 //! CIA 2 drives the serial bus as the C64's does, so whoever owns the bus and
 //! its drives ticks the machine with [`C128::tick_with_iec_bus`].
 //!
-//! The reference is VICE (`src/c128`, `src/vdc`). Not modelled yet: C64
-//! mode, 2 MHz mode (`$D030` bit 0 is held but the 8502 stays at 1 MHz),
-//! fast serial, the datasette and cartridges.
+//! `GO64`, and the Commodore key held at a reset, go to C64 mode (`c64_mode`):
+//! the ROMs set a bit in the MMU, which then leaves the map to the C64's PLA
+//! rules until the next reset. The VIC-IIe's two extra registers and the VDC
+//! stay within reach, as on a real C128.
+//!
+//! The reference is VICE (`src/c128`, `src/vdc`), with the Commodore
+//! C-128/C128D Service Manual (1987) for C64 mode. Not modelled yet: 2 MHz
+//! mode (`$D030` bit 0 is held but the 8502 stays at 1 MHz), fast serial, the
+//! datasette and cartridges.
 
+mod c64_mode;
 mod mmu;
 mod vdc;
 
+pub use c64_mode::C64Mode;
 use emu198x_common_commodore_c64::KeyboardMatrix;
+use emu198x_common_commodore_c64::pla::{self, Selected};
+use emu198x_common_commodore_c64::prg_loader::{self, RamAccess};
 use emu198x_common_commodore_c64::{C64Timing, TIMING_NTSC_BREADBIN, TIMING_PAL_BREADBIN};
 use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
@@ -120,6 +130,10 @@ struct Memory {
     port_data: u8,
     /// The MMU's RCR bank for the VIC, copied in each cycle.
     vic_ram_bank: u32,
+    /// Left out of the serialised machine, which saves from before C64 mode
+    /// share. See [`C128::c64_mode`].
+    #[serde(skip)]
+    c64_mode: C64Mode,
 }
 
 impl Memory {
@@ -133,9 +147,10 @@ impl Memory {
     }
 
     /// Port bit 0 picks the colour RAM bank the CPU sees, bit 1 the one the
-    /// VIC sees (VICE `mem_update_config`, C128 mode).
+    /// VIC sees (VICE `mem_update_config`, C128 mode). C64 mode uses those
+    /// bits for its ROMs and has only the first bank.
     fn colour_bank_cpu(&self) -> usize {
-        if self.port_pins() & 0x01 != 0 {
+        if self.port_pins() & 0x01 != 0 || self.c64_mode.active() {
             0
         } else {
             0x400
@@ -143,7 +158,7 @@ impl Memory {
     }
 
     fn colour_bank_vic(&self) -> usize {
-        if self.port_pins() & 0x02 != 0 {
+        if self.port_pins() & 0x02 != 0 || self.c64_mode.active() {
             0
         } else {
             0x400
@@ -151,9 +166,11 @@ impl Memory {
     }
 
     /// The C128's own character set, the ROM's second 4 KB, which C128 mode
-    /// uses on the international machine (VICE `mem_update_chargen`).
+    /// uses on the international machine (VICE `mem_update_chargen`). C64 mode
+    /// uses the C64's, the first 4 KB.
     fn char_rom(&self, offset: u16) -> u8 {
-        self.chargen[0x1000 + usize::from(offset & 0x0FFF)]
+        let set = if self.c64_mode.active() { 0 } else { 0x1000 };
+        self.chargen[set + usize::from(offset & 0x0FFF)]
     }
 }
 
@@ -166,8 +183,11 @@ impl VicMemory for Memory {
     }
 
     /// The character ROM shows at `$1000-$1FFF` of VIC banks 0 and 2, unless
-    /// port bit 2 hides it.
+    /// port bit 2 hides it. That bit has no say in C64 mode.
     fn is_character_rom(&self, addr: u16) -> bool {
+        if self.c64_mode.active() {
+            return pla::vic_reads_character_rom(false, (addr >> 14) as u8, addr);
+        }
         self.port_pins() & 0x04 == 0 && addr & 0x7000 == 0x1000
     }
 
@@ -225,6 +245,7 @@ impl C128 {
             port_direction: 0,
             port_data: 0,
             vic_ram_bank: 0,
+            c64_mode: C64Mode::default(),
         };
         let timing = model.timing();
         let mut cia1 = Cia6526::new_with_tod(timing.cia_tod_divider);
@@ -263,6 +284,23 @@ impl C128 {
     /// Put back what a snapshot cannot carry: the Z80's microcode position.
     pub fn finish_restore(&mut self) {
         self.z80.rehydrate_walker_sequence();
+    }
+
+    /// The machine's C64 mode: its ROMs, and whether it is in it. A serialised
+    /// machine does not include this, so a save has to carry it as well.
+    #[must_use]
+    pub const fn c64_mode(&self) -> &C64Mode {
+        &self.memory.c64_mode
+    }
+
+    /// Fit the C64's ROMs, or put back a saved [`Self::c64_mode`].
+    ///
+    /// # Errors
+    ///
+    /// A ROM of the wrong size.
+    pub fn set_c64_mode(&mut self, mode: C64Mode) -> Result<(), RomError> {
+        self.memory.c64_mode = mode.validated()?;
+        Ok(())
     }
 
     /// The television standard this machine was built for.
@@ -367,6 +405,16 @@ impl C128 {
         self.mmu.set_80_column_key(down);
     }
 
+    /// Hold the keys that are down on `previous`, the machine this one
+    /// replaces at a reset. The KERNAL looks at the 40/80 and Commodore keys
+    /// as it starts.
+    pub fn keep_keys(&mut self, previous: &Self) {
+        self.keyboard = previous.keyboard.clone();
+        self.extra_keys = previous.extra_keys;
+        self.mmu.set_80_column_key(previous.mmu.key_80_columns());
+        self.refresh_keyboard_scan();
+    }
+
     /// The VIC-II's picture.
     #[must_use]
     pub fn framebuffer(&self) -> &[u32] {
@@ -427,7 +475,7 @@ impl C128 {
         match addr {
             0 => self.memory.port_direction,
             1 => self.memory.port_pins(),
-            _ => match self.mmu.target_8502(addr) {
+            _ => match self.target_8502(addr) {
                 Target::Io => self.io_peek(addr),
                 target => self.read_target(target),
             },
@@ -438,7 +486,7 @@ impl C128 {
     /// under any ROM or I/O, so it never sets off a chip; an MMU register
     /// at `$FF00-$FF04` is written, since that is all the address holds.
     pub fn poke(&mut self, addr: u16, value: u8) {
-        match self.mmu.target_8502(addr) {
+        match self.target_8502(addr) {
             Target::MmuMirror(index) => self.mmu.write_mirror(index, value),
             target => self.write_ram_under(target, addr, value),
         }
@@ -449,10 +497,15 @@ impl C128 {
     /// start of BASIC 7.0's text, also moves BASIC's end-of-program pointer
     /// at `$1210` to follow it, so `LIST` and `RUN` see it.
     ///
+    /// In C64 mode it loads as on a C64, whose BASIC text starts at `$0801`.
+    ///
     /// # Errors
     ///
     /// A file shorter than its two-byte header, or one running past `$FFFF`.
     pub fn load_prg(&mut self, data: &[u8]) -> Result<u16, String> {
+        if self.memory.c64_mode.active() {
+            return prg_loader::load_prg(self, data);
+        }
         let [lo, hi, body @ ..] = data else {
             return Err("PRG file is shorter than its two-byte load address".to_owned());
         };
@@ -620,11 +673,26 @@ impl C128 {
         }
     }
 
+    /// Where an 8502 access lands: the MMU decides in C128 mode and the C64's
+    /// PLA in C64 mode, where `$FF00-$FF04` are ordinary addresses.
+    fn target_8502(&self, addr: u16) -> Target {
+        if !self.memory.c64_mode.active() {
+            return self.mmu.target_8502(addr);
+        }
+        match pla::select(self.memory.port_pins(), false, addr) {
+            Selected::Ram => Target::Ram(self.mmu.ram_address(addr)),
+            Selected::Basic => Target::C64Basic(addr - 0xA000),
+            Selected::CharacterRom => Target::CharRom(addr - 0xD000),
+            Selected::Io => Target::Io,
+            Selected::Kernal => Target::C64Kernal(addr - 0xE000),
+        }
+    }
+
     fn read_8502(&mut self, addr: u16) -> u8 {
         match addr {
             0 => self.memory.port_direction,
             1 => self.memory.port_pins(),
-            _ => match self.mmu.target_8502(addr) {
+            _ => match self.target_8502(addr) {
                 Target::Io => self.io_read(addr),
                 target => self.read_target(target),
             },
@@ -638,7 +706,7 @@ impl C128 {
             1 => self.memory.port_data = value,
             _ => {}
         }
-        match self.mmu.target_8502(addr) {
+        match self.target_8502(addr) {
             Target::Io => self.io_write(addr, value),
             Target::MmuMirror(index) => self.mmu.write_mirror(index, value),
             target => self.write_ram_under(target, addr, value),
@@ -659,6 +727,8 @@ impl C128 {
                 memory.colour[memory.colour_bank_cpu() + usize::from(offset & 0x3FF)]
             }
             Target::MmuMirror(index) => self.mmu.read_mirror(index),
+            Target::C64Basic(offset) => memory.c64_mode.basic(offset),
+            Target::C64Kernal(offset) => memory.c64_mode.kernal(offset),
             Target::FunctionRom | Target::Io => 0xFF,
         }
     }
@@ -677,8 +747,16 @@ impl C128 {
         self.memory.colour[index] = value & 0x0F;
     }
 
+    /// Whether nothing answers at `addr` in C64 mode: the MMU's registers have
+    /// gone, and no cartridge or second SID is plugged in. The CPU then reads
+    /// the byte the VIC fetched in the Phi1 half of this cycle, as on a C64.
+    fn c64_mode_open_bus(&self, addr: u16) -> bool {
+        self.memory.c64_mode.active() && matches!(addr >> 8, 0xD5 | 0xD7 | 0xDE | 0xDF)
+    }
+
     fn io_read(&mut self, addr: u16) -> u8 {
         match addr {
+            _ if self.c64_mode_open_bus(addr) => self.vic.phi1_data(),
             0xD000..=0xD3FF => self.vic.read((addr & 0x3F) as u8),
             0xD400..=0xD4FF => self.sid.cpu_read((addr & 0x1F) as u8),
             0xD500..=0xD5FF => self.mmu.read((addr & 0xFF) as u8),
@@ -695,6 +773,7 @@ impl C128 {
 
     fn io_peek(&self, addr: u16) -> u8 {
         match addr {
+            _ if self.c64_mode_open_bus(addr) => self.vic.phi1_data(),
             0xD000..=0xD3FF => self.vic.peek((addr & 0x3F) as u8),
             0xD500..=0xD5FF => self.mmu.read((addr & 0xFF) as u8),
             0xD600..=0xD6FF => self.vdc.peek(addr),
@@ -712,13 +791,14 @@ impl C128 {
 
     fn io_write(&mut self, addr: u16, value: u8) {
         match addr {
+            _ if self.c64_mode_open_bus(addr) => {}
             0xD000..=0xD3FF => self.vic.write((addr & 0x3F) as u8, value),
             0xD400..=0xD4FF => self.sid.write((addr & 0x1F) as u8, value),
-            0xD500..=0xD5FF => {
-                if self.mmu.write((addr & 0xFF) as u8, value) == Some(MmuEvent::CpuSwitched) {
-                    self.cpu_switched();
-                }
-            }
+            0xD500..=0xD5FF => match self.mmu.write((addr & 0xFF) as u8, value) {
+                Some(MmuEvent::CpuSwitched) => self.cpu_switched(),
+                Some(MmuEvent::C64Mode) => self.memory.c64_mode.enter(),
+                None => {}
+            },
             0xD600..=0xD6FF => self.vdc.write(addr, value),
             0xD800..=0xDBFF => self.write_colour(addr, value),
             0xDC00..=0xDCFF => {
@@ -762,6 +842,17 @@ impl C128 {
         }
         self.cia1.pa_in = pa;
         self.cia1.pb_in = pb;
+    }
+}
+
+/// The 8502's RAM under whatever ROM or I/O covers it.
+impl RamAccess for C128 {
+    fn ram_read(&self, addr: u16) -> u8 {
+        self.ram(self.mmu.ram_address(addr))
+    }
+
+    fn ram_write(&mut self, addr: u16, val: u8) {
+        self.memory.ram[self.mmu.ram_address(addr) as usize] = val;
     }
 }
 

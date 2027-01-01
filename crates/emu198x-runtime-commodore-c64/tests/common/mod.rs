@@ -6,6 +6,8 @@
 
 #![allow(dead_code)]
 
+pub mod c128;
+
 use std::fs;
 use std::path::PathBuf;
 
