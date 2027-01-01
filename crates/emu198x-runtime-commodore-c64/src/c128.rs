@@ -14,6 +14,7 @@
 use crate::boards::C128;
 use emu198x_common_commodore_c64::timing::C64Timing;
 use emu198x_common_commodore_c64::{CartridgePortState, ControlPorts, KeyboardMatrix};
+use emu198x_common_commodore_c128::C128Cartridge;
 use emu198x_common_commodore_c128::{C64Mode, C128Roms, RomError};
 use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
@@ -261,17 +262,23 @@ impl C64FamilyMachine for C128 {
         self.restore_snapshot_state(snapshot)
     }
 
-    /// The machine's C64 mode, its control ports, then its cartridge port.
-    /// Saves before version 31 have no cartridge port, those before version 30
+    /// The machine's C64 mode, its control ports, its cartridge port, then the
+    /// C128 cartridge in that port. Saves before version 32 have no C128
+    /// cartridge, those before version 31 no cartridge port, those before version 30
     /// no control ports and those before version 29 no C64 mode either, though
     /// from version 28 they have the extras, left empty.
     fn snapshot_extras(&self) -> Option<Vec<u8>> {
-        let extras = (self.c64_mode(), self.port_state(), self.cartridge_state());
+        let extras = (
+            self.c64_mode(),
+            self.port_state(),
+            self.cartridge_state(),
+            self.c128_cartridge(),
+        );
         Some(postcard::to_allocvec(&extras).expect("they always encode"))
     }
 
     fn extras_version() -> u32 {
-        crate::snapshot::C128_CARTRIDGE_VERSION
+        crate::snapshot::FUNCTION_ROM_VERSION
     }
 
     fn restore_snapshot_with_extras(
@@ -290,8 +297,12 @@ impl C64FamilyMachine for C128 {
                 .map(|(ports, rest)| (Some(ports), rest))
                 .map_err(|reason| reason.to_string())?,
         };
-        let cartridge = match rest {
-            [] => CartridgePortState::default(),
+        let (cartridge, rest) = match rest {
+            [] => (CartridgePortState::default(), rest),
+            _ => postcard::take_from_bytes(rest).map_err(|reason| reason.to_string())?,
+        };
+        let c128_cartridge: Option<C128Cartridge> = match rest {
+            [] => None,
             _ => postcard::from_bytes(rest).map_err(|reason| reason.to_string())?,
         };
         let c64_mode = saved.or_roms_of(self.c64_mode());
@@ -302,6 +313,7 @@ impl C64FamilyMachine for C128 {
             .map_err(|reason| reason.to_string())?;
         restored.set_port_state(ports);
         restored.set_cartridge_state(cartridge)?;
+        restored.set_c128_cartridge(c128_cartridge);
         *self = restored;
         Ok(())
     }
@@ -309,14 +321,23 @@ impl C64FamilyMachine for C128 {
     /// The keys are held or locked down through a reset, and the KERNAL reads
     /// two of them as it starts: the Commodore key, for C64 mode, and 40/80.
     /// The C64's ROMs stay in their sockets, and the control ports as they are.
+    /// So does a C128 cartridge, with what its RAM, flash and EEPROM hold.
     fn keep_from_before_reset(&mut self, previous: &Self) {
         self.keep_keys(previous);
         self.set_c64_mode(previous.c64_mode().after_reset())
             .expect("the ROMs were fitted before");
+        let mut cartridge = previous.c128_cartridge().cloned();
+        if let Some(cartridge) = &mut cartridge {
+            cartridge.reset();
+        }
+        self.set_c128_cartridge(cartridge);
     }
 
-    /// The cartridge stays in its slot, started afresh.
+    /// The cartridge stays in its slot, started afresh. A C128 one already has.
     fn reattach_after_reset(runtime: &mut C128Runtime) -> Result<(), MachineError> {
+        if runtime.machine().c128_cartridge().is_some() {
+            return Ok(());
+        }
         let Some(image) = runtime.cartridge_image_bytes().map(<[u8]>::to_vec) else {
             return Ok(());
         };
@@ -357,7 +378,7 @@ impl C64FamilyMachine for C128 {
 
     fn eject_media_slot(runtime: &mut C128Runtime, slot: &str) -> Result<(), MachineError> {
         if slot == CARTRIDGE_SLOT {
-            runtime.machine_mut().cartridge_port_mut().remove();
+            runtime.machine_mut().remove_cartridge();
             runtime.set_cartridge_image(None);
             return Ok(());
         }
@@ -430,11 +451,11 @@ fn c64_mode_roms(firmware: &FirmwareSet<'_>) -> Result<Option<C64Mode>, MachineE
         })
 }
 
-/// Plug a C64 cartridge in. The machine starts it at its next reset.
+/// Plug in a cartridge, for the C64 or the C128. The machine starts it at its
+/// next reset.
 fn insert_cartridge(machine: &mut C128, image: &[u8]) -> Result<(), MachineError> {
     machine
-        .cartridge_port_mut()
-        .insert_crt(image)
+        .insert_cartridge(image)
         .map_err(|reason| MachineError::InvalidMedia {
             slot: CARTRIDGE_SLOT.to_owned(),
             reason,
@@ -480,7 +501,7 @@ pub(crate) fn apply_c128_input_event(machine: &mut C128, event: &InputEvent) {
         machine.set_restore(*pressed);
     } else if name.eq_ignore_ascii_case("freeze") {
         if *pressed {
-            machine.cartridge_port_mut().press_freeze();
+            machine.press_freeze();
         }
     } else if is_40_80_key(name) {
         machine.set_80_column_key(*pressed);

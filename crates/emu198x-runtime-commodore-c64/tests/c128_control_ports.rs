@@ -125,16 +125,20 @@ fn a_1351_moves_and_stays_plugged_in_through_a_reset_and_a_save() {
     assert_eq!(seen(&mut runtime, &[]), [0xBF, 0xFF, 0xFF, 0xFF]);
 }
 
-/// Version 29 is version 31 without the ports and the cartridge at the end.
+/// Version 29 is version 32 without the ports and the cartridges at the end.
 #[test]
 fn a_save_from_before_the_ports_has_nothing_plugged_in() {
     let mut runtime = stub_runtime();
     seen(&mut runtime, &[button(2, "up", true)]);
     let mut saved = runtime.snapshot().expect("save");
-    assert_eq!(saved[0], 31);
+    assert_eq!(saved[0], 32);
     let machine = runtime.machine();
-    let ports =
-        postcard::to_allocvec(&(machine.port_state(), machine.cartridge_state())).expect("ports");
+    let ports = postcard::to_allocvec(&(
+        machine.port_state(),
+        machine.cartridge_state(),
+        machine.c128_cartridge(),
+    ))
+    .expect("ports");
     assert!(saved.ends_with(&ports));
     saved.truncate(saved.len() - ports.len());
     saved[0] = 29;
