@@ -558,10 +558,124 @@ fn c64_mode_maps_a_cartridge_as_the_c64_does() {
         .insert_crt(&crt(1, 0, &[(0x8000, 0x11), (0xE000, 0x33)]))
         .expect("Ultimax");
     set_port(&mut c128, 0x30);
-    // Nothing answers at $A000. Both machines give the RAM there.
-    assert_eq!(seen(&c128), [0x11, c128.ram(0xA000), 0x33]);
+    // Nothing answers at $A000, so the 8502 sees what the VIC last fetched.
+    assert_eq!(seen(&c128), [0x11, c128.vic.phi1_data(), 0x33]);
     assert!(!c128.memory.is_character_rom(0x1000));
     assert_eq!(c128.memory.read_vram(0x3000), 0x33, "the VIC sees ROMH");
+}
+
+/// An Ultimax cartridge in C64 mode, and two sets of addresses whose RAM it
+/// hides: where nothing is connected, and where its own ROM is.
+fn ultimax_machine() -> C128 {
+    let mut c128 = c64_mode_machine();
+    c128.cartridge_port_mut()
+        .insert_crt(&crt(1, 0, &[(0x8000, 0x80), (0xE000, 0x80)]))
+        .expect("Ultimax");
+    c128
+}
+
+const ULTIMAX_HOLES: [u16; 8] = [
+    0x1000, 0x3FFF, 0x4000, 0x7FFF, 0xA000, 0xBFFF, 0xC000, 0xCFFF,
+];
+const ULTIMAX_ROM: [u16; 4] = [0x8000, 0x9FFF, 0xE000, 0xFFFF];
+
+#[test]
+fn ultimax_mode_reads_the_phi1_byte_where_nothing_is_connected() {
+    let mut c128 = ultimax_machine();
+    for addr in ULTIMAX_HOLES.into_iter().chain([0x0FFF]) {
+        c128.ram_write(addr, 0x42);
+    }
+    // Sprite pointers, which the VIC fetches from RAM on every line.
+    for addr in 0x03F8..0x0400 {
+        c128.ram_write(addr, addr as u8);
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..63 {
+        c128.tick();
+        let phi1 = c128.vic.phi1_data();
+        seen.insert(phi1);
+        for addr in ULTIMAX_HOLES {
+            assert_eq!(c128.read_8502(addr), phi1, "${addr:04X}");
+            assert_eq!(c128.peek(addr), phi1, "${addr:04X}");
+            assert_eq!(c128.dma_peek(addr), phi1, "${addr:04X}");
+        }
+        assert_eq!(c128.read_8502(0x0FFF), 0x42);
+    }
+    assert!(seen.len() > 8 && !seen.contains(&0x42), "{seen:?}");
+}
+
+#[test]
+fn ultimax_mode_writes_reach_only_the_first_4_kb_of_ram() {
+    let mut c128 = ultimax_machine();
+    let hidden = ULTIMAX_HOLES.into_iter().chain(ULTIMAX_ROM);
+    for addr in hidden.chain([0x0002, 0x0FFF]) {
+        c128.ram_write(addr, 0x42);
+        c128.write_8502(addr, 0x99);
+        let write = if addr < 0x1000 { 0x99 } else { 0x42 };
+        assert_eq!(c128.ram_read(addr), write, "${addr:04X}");
+        // A debugger still reaches the RAM the cartridge hides.
+        c128.poke(addr, 0x77);
+        assert_eq!(c128.ram_read(addr), 0x77, "${addr:04X}");
+    }
+    c128.cartridge_port_mut().remove();
+    set_port(&mut c128, 0x37);
+    c128.write_8502(0xC000, 0x99);
+    assert_eq!(c128.read_8502(0xC000), 0x99);
+    assert_eq!(c128.read_8502(0x1000), 0x77);
+}
+
+#[test]
+fn ultimax_mode_keeps_the_io_chips_whatever_the_port_holds() {
+    let mut c128 = ultimax_machine();
+    for port in 0x30..=0x37 {
+        set_port(&mut c128, port);
+        c128.ram_write(0xD020, 0x42);
+        c128.write_8502(0xD020, port & 7);
+        assert_eq!(c128.read_8502(0xD020) & 0x0F, port & 7, "port ${port:02X}");
+        assert_eq!(c128.ram_read(0xD020), 0x42, "port ${port:02X}");
+    }
+}
+
+/// At 2 MHz as well, where most accesses are in the first half of the cycle.
+#[test]
+fn ultimax_mode_hides_the_ram_at_2_mhz() {
+    // LDA #1  STA $D030  then LDA $C000  STA $0400,X  STA $C001  INX  and loop.
+    let program = [
+        0xA9, 0x01, 0x8D, 0x30, 0xD0, 0xAD, 0x00, 0xC0, 0x9D, 0x00, 0x04, 0x8D, 0x01, 0xC0, 0xE8,
+        0x4C, 0x05, 0xE0,
+    ];
+    let mut image = crt(1, 0, &[(0xE000, 0xEA)]);
+    let rom = image.len() - 0x2000;
+    image[rom..rom + program.len()].copy_from_slice(&program);
+    let mut c128 = c64_mode_machine();
+    // The KERNAL here is a loop at $E000, where the cartridge takes over.
+    c128.step_instruction();
+    c128.cartridge_port_mut()
+        .insert_crt(&image)
+        .expect("Ultimax");
+    c128.ram_write(0xC000, 0x42);
+    c128.ram_write(0xC001, 0x42);
+    // The screen holds the seed too, so that the loop must overwrite it.
+    for addr in 0x0400..0x0500 {
+        c128.ram_write(addr, 0x42);
+    }
+    for _ in 0..3 {
+        c128.run_frame();
+    }
+    assert!(c128.vic.fast_mode());
+    assert!((0x0400..0x0500).all(|addr| c128.ram_read(addr) != 0x42));
+    assert_eq!(c128.ram_read(0xC001), 0x42);
+}
+
+/// The lines mean nothing to the 8502 in C128 mode, whose MMU maps its memory.
+#[test]
+fn an_ultimax_cartridge_hides_no_ram_in_c128_mode() {
+    let mut c128 = machine(&handover_roms());
+    c128.cartridge_port_mut()
+        .insert_crt(&crt(1, 0, &[(0x8000, 0x80), (0xE000, 0x80)]))
+        .expect("Ultimax");
+    c128.write_8502(0x2000, 0x99);
+    assert_eq!(c128.read_8502(0x2000), 0x99);
 }
 
 /// A machine whose 8502 runs `program` from `$E000` with the display on, a few
@@ -905,6 +1019,23 @@ fn c64_mode_transfers_as_a_c64_does() {
         c128.tick();
     }
     assert_eq!((c128.ram(0xC000), c128.ram(0xFF00)), (0xBB, 0x5A));
+}
+
+#[test]
+fn a_transfer_finds_no_ram_in_ultimax_mode() {
+    let mut c128 = ultimax_machine();
+    c128.expansion_ram_mut().attach_reu(128);
+    for addr in [0x0800, 0xC000] {
+        c128.ram_write(addr, 0x42);
+        transfer(&mut c128, STASH, addr, 1);
+        c128.ram_write(addr, 0x43);
+        transfer(&mut c128, FETCH, addr, 1);
+        let fetched = if addr < 0x1000 { 0x42 } else { 0x43 };
+        assert_eq!(c128.ram_read(addr), fetched, "${addr:04X}");
+    }
+    // What the stash read at $C000 was the byte on the bus, not the RAM.
+    transfer(&mut c128, FETCH, 0x0800, 1);
+    assert_ne!(c128.ram_read(0x0800), 0x42);
 }
 
 #[test]
