@@ -22,13 +22,15 @@ const COLOUR_RAM_SIZE: usize = 0x0400;
 /// (start value `$FF`, inverted every 128 bytes): 128 bytes `$FF` then 128
 /// bytes `$00`, repeating across all 64 KiB. A handful of games and intros
 /// read RAM before initialising it and depend on this.
+pub fn fill_power_on_ram(ram: &mut [u8]) {
+    for (offset, byte) in ram.iter_mut().enumerate() {
+        *byte = if (offset / 128) & 1 == 0 { 0xFF } else { 0 };
+    }
+}
+
 fn power_on_ram() -> Box<[u8; RAM_SIZE]> {
     let mut ram = Box::new([0u8; RAM_SIZE]);
-    for (offset, byte) in ram.iter_mut().enumerate() {
-        if (offset / 128) & 1 == 0 {
-            *byte = 0xFF;
-        }
-    }
+    fill_power_on_ram(&mut ram[..]);
     ram
 }
 /// 6510 port bits pulled high when configured as inputs: bits 0-2 (PLA
