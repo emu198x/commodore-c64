@@ -20,14 +20,18 @@
 //!
 //! The cartridge port takes the C64's cartridges. One pulls `/EXROM` or
 //! `/GAME` low, the Z80's BIOS sees that in the MMU as it starts, and it goes
-//! to C64 mode, where the PLA maps the cartridge as on a C64.
+//! to C64 mode, where the PLA maps the cartridge as on a C64. The C128's own
+//! cartridges pull neither, and the MMU maps them in C128 mode
+//! (`function_rom`).
 //!
 //! The reference is VICE (`src/c128`, `src/vdc`), with the Commodore
 //! C-128/C128D Service Manual (1987) for C64 mode. Not modelled yet: 2 MHz
 //! mode (`$D030` bit 0 is held but the 8502 stays at 1 MHz), fast serial, the
-//! datasette and the C128's own function ROMs, internal or on a cartridge.
+//! datasette and a function ROM in the socket inside the machine.
 
 mod c64_mode;
+mod function_rom;
+mod m93c86;
 mod mmu;
 mod vdc;
 
@@ -46,6 +50,8 @@ use emu198x_mos_sid_6581::Sid6581;
 use emu198x_mos_vic_ii::{Vic, VicMemory, VicModel, VicPhi2Bus};
 use emu198x_zilog_z80::BusOp;
 pub use emu198x_zilog_z80::Z80;
+use format198x_commodore_c64_crt::{CrtSystem, system as crt_system};
+pub use function_rom::C128Cartridge;
 use mmu::{Mmu, MmuEvent, Target};
 use serde::{Deserialize, Serialize};
 use vdc::Vdc;
@@ -149,6 +155,10 @@ struct Memory {
     /// Left out in the same way. See [`C128::cartridge_state`].
     #[serde(skip)]
     cartridge: CartridgePort,
+    /// A C128 cartridge in that port, which is then empty of a C64 one. Left out
+    /// in the same way. See [`C128::c128_cartridge`].
+    #[serde(skip)]
+    c128_cartridge: Option<C128Cartridge>,
 }
 
 impl Memory {
@@ -289,6 +299,7 @@ impl C128 {
             vic_ram_bank: 0,
             c64_mode: C64Mode::default(),
             cartridge: CartridgePort::default(),
+            c128_cartridge: None,
         };
         let timing = model.timing();
         let mut cia1 = Cia6526::new_with_tod(timing.cia_tod_divider);
@@ -387,8 +398,56 @@ impl C128 {
         Ok(())
     }
 
-    /// The cartridge port. The machine looks for a C64 cartridge only as it
-    /// starts, so reset it after plugging one in.
+    /// The C128 cartridge in the port, if that is what is in it. A serialised
+    /// machine does not include this, so a save has to carry it as well.
+    #[must_use]
+    pub const fn c128_cartridge(&self) -> Option<&C128Cartridge> {
+        self.memory.c128_cartridge.as_ref()
+    }
+
+    /// Put back a saved [`Self::c128_cartridge`]. One takes the place of a C64
+    /// cartridge in the port.
+    pub fn set_c128_cartridge(&mut self, cartridge: Option<C128Cartridge>) {
+        if cartridge.is_some() {
+            self.memory.cartridge.remove();
+        }
+        self.memory.c128_cartridge = cartridge;
+    }
+
+    /// Plug in a cartridge, for the C64 or the C128, in place of whatever was in
+    /// the port. The machine only looks for one as it starts, so reset it
+    /// afterwards.
+    ///
+    /// # Errors
+    ///
+    /// The image is malformed or of a type not modelled. The port is then left
+    /// as it was.
+    pub fn insert_cartridge(&mut self, image: &[u8]) -> Result<(), String> {
+        if crt_system(image) == Some(CrtSystem::C64) {
+            self.memory.cartridge.insert_crt(image)?;
+            self.memory.c128_cartridge = None;
+        } else {
+            self.set_c128_cartridge(Some(C128Cartridge::from_image(image)?));
+        }
+        Ok(())
+    }
+
+    /// Unplug whatever is in the cartridge port.
+    pub fn remove_cartridge(&mut self) {
+        self.memory.cartridge.remove();
+        self.memory.c128_cartridge = None;
+    }
+
+    /// Press the cartridge's button. Returns `false` when it has none.
+    pub fn press_freeze(&mut self) -> bool {
+        match &mut self.memory.c128_cartridge {
+            Some(cartridge) => cartridge.press_freeze(),
+            None => self.memory.cartridge.press_freeze(),
+        }
+    }
+
+    /// The cartridge port as a C64 cartridge uses it. [`Self::insert_cartridge`]
+    /// and [`Self::remove_cartridge`] are for either machine's.
     pub fn cartridge_port_mut(&mut self) -> &mut CartridgePort {
         &mut self.memory.cartridge
     }
@@ -685,7 +744,14 @@ impl C128 {
         let irq = self.vic.irq || self.cia1.irq;
         if self.mmu.cpu_8502() {
             self.cpu.irq = irq;
-            self.cpu.nmi = self.cia2.irq || self.restore_nmi || self.memory.cartridge.nmi();
+            self.cpu.nmi = self.cia2.irq
+                || self.restore_nmi
+                || self.memory.cartridge.nmi()
+                || self
+                    .memory
+                    .c128_cartridge
+                    .as_ref()
+                    .is_some_and(C128Cartridge::nmi);
             self.cpu.rdy = !self.vic.ba_low || !self.cpu.rw;
             if self.cpu.rdy {
                 if self.cpu.rw {
@@ -713,6 +779,9 @@ impl C128 {
         self.vic.set_light_pen_line(low);
         self.sid.tick();
         self.memory.cartridge.tick();
+        if let Some(cartridge) = &mut self.memory.c128_cartridge {
+            cartridge.tick();
+        }
         if self.vic.take_frame_complete() {
             self.frame_count += 1;
             self.port_state.ports.start_mouse_frame();
@@ -841,7 +910,14 @@ impl C128 {
         match self.target_8502(addr) {
             Target::Io => self.io_write(addr, value),
             Target::MmuMirror(index) => self.mmu.write_mirror(index, value),
-            target => self.write_ram_under(target, addr, value),
+            target => {
+                if let Target::ExternalFunctionRom(addr) = target
+                    && let Some(cartridge) = &mut self.memory.c128_cartridge
+                {
+                    cartridge.rom_write(addr, value);
+                }
+                self.write_ram_under(target, addr, value);
+            }
         }
     }
 
@@ -853,7 +929,13 @@ impl C128 {
             Target::Basic(offset) => memory.basic[usize::from(offset)],
             Target::Editor(offset) => memory.kernal[usize::from(offset)],
             Target::Z80Bios(offset) => memory.kernal[0x1000 + usize::from(offset)],
-            Target::Kernal(offset) => memory.kernal[0x2000 + usize::from(offset)],
+            Target::Kernal(offset) => {
+                let cartridge = memory.c128_cartridge.as_ref();
+                match cartridge.and_then(C128Cartridge::nmi_vector_byte) {
+                    Some(byte) if matches!(offset, 0x1FFA | 0x1FFB) => byte,
+                    _ => memory.kernal[0x2000 + usize::from(offset)],
+                }
+            }
             Target::CharRom(offset) => memory.char_rom(offset),
             Target::ColourRam(offset) => {
                 memory.colour[memory.colour_bank_cpu() + usize::from(offset & 0x3FF)]
@@ -862,7 +944,14 @@ impl C128 {
             Target::C64Basic(offset) => memory.c64_mode.basic(offset),
             Target::C64Kernal(offset) => memory.c64_mode.kernal(offset),
             Target::Cartridge(byte) => byte,
-            Target::FunctionRom | Target::Io => 0xFF,
+            // With nothing there, the CPU reads the byte the VIC fetched in the
+            // Phi1 half of this cycle.
+            Target::ExternalFunctionRom(addr) => memory
+                .c128_cartridge
+                .as_ref()
+                .and_then(|cartridge| cartridge.rom_read(addr))
+                .unwrap_or_else(|| self.vic.phi1_data()),
+            Target::InternalFunctionRom | Target::Io => 0xFF,
         }
     }
 
@@ -906,6 +995,12 @@ impl C128 {
         {
             return byte;
         }
+        if addr >= 0xDE00
+            && let Some(cartridge) = &mut self.memory.c128_cartridge
+            && let Some(byte) = cartridge.io_read(addr, self.vic.phi1_data())
+        {
+            return byte;
+        }
         match addr {
             _ if self.c64_mode_open_bus(addr) => self.vic.phi1_data(),
             0xD000..=0xD3FF => self.vic.read((addr & 0x3F) as u8),
@@ -936,6 +1031,12 @@ impl C128 {
         {
             return byte;
         }
+        if addr >= 0xDE00
+            && let Some(cartridge) = &self.memory.c128_cartridge
+            && let Some(byte) = cartridge.io_peek(addr, self.vic.phi1_data())
+        {
+            return byte;
+        }
         match addr {
             _ if self.c64_mode_open_bus(addr) => self.vic.phi1_data(),
             0xD000..=0xD3FF => self.vic.peek((addr & 0x3F) as u8),
@@ -954,6 +1055,9 @@ impl C128 {
     }
 
     fn io_write(&mut self, addr: u16, value: u8) {
+        if let Some(cartridge) = &mut self.memory.c128_cartridge {
+            cartridge.io_write(addr, value);
+        }
         match addr {
             0xDE00..=0xDFFF => self.memory.cartridge.io_write(addr, value),
             _ if self.c64_mode_open_bus(addr) => {}
