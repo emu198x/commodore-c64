@@ -560,3 +560,117 @@ fn c64_mode_maps_a_cartridge_as_the_c64_does() {
     assert!(!c128.memory.is_character_rom(0x1000));
     assert_eq!(c128.memory.read_vram(0x3000), 0x33, "the VIC sees ROMH");
 }
+
+/// A machine whose 8502 runs `program` from `$E000` with the display on, a few
+/// frames after it starts. Programs end in a loop.
+fn running(program: &[u8]) -> C128 {
+    let mut roms = handover_roms();
+    // LDA #$1B  STA $D011 turns the display on, so that the VIC has badlines.
+    let program = [&[0xA9, 0x1B, 0x8D, 0x11, 0xD0], program].concat();
+    roms.0[0x2000..0x2000 + program.len()].copy_from_slice(&program);
+    let mut c128 = machine(&roms);
+    for _ in 0..3 {
+        c128.run_frame();
+    }
+    assert!(c128.running_8502());
+    c128
+}
+
+/// LDA #speed  STA $D030.
+const fn speed(fast: bool) -> [u8; 5] {
+    [0xA9, fast as u8, 0x8D, 0x30, 0xD0]
+}
+
+/// The 8502 accesses in one frame.
+fn accesses(c128: &mut C128) -> u64 {
+    let before = c128.cpu().total_cycles;
+    c128.run_frame();
+    c128.cpu().total_cycles - before
+}
+
+#[test]
+fn at_2_mhz_only_memory_refresh_slows_the_8502() {
+    // JMP to itself, after the ten bytes before it.
+    let spin = |fast| [&speed(fast)[..], &[0x4C, 0x0A, 0xE0]].concat();
+    // A badline stops the 8502 for 43 cycles at 1 MHz.
+    assert_eq!(accesses(&mut running(&spin(false))), 312 * 63 - 25 * 43);
+    // Two accesses a cycle, less the five refresh cycles of each line.
+    assert_eq!(accesses(&mut running(&spin(true))), 312 * (2 * 63 - 5));
+}
+
+#[test]
+fn an_io_access_at_2_mhz_waits_for_the_second_half_of_the_cycle() {
+    // LDA $D020  JMP back to it: seven accesses, the fourth at the VIC. At
+    // 2 MHz the next pass starts half a cycle later than it could, so that the
+    // VIC is always read in the second half.
+    let mut c128 = running(&[&speed(true)[..], &[0xAD, 0x20, 0xD0, 0x4C, 0x0A, 0xE0]].concat());
+    while c128.cpu().regs.pc != 0xE00A || !(20..40).contains(&c128.cycle_in_line()) {
+        c128.step_instruction();
+    }
+    for _ in 0..3 {
+        c128.step_instruction();
+        c128.step_instruction();
+    }
+    let (start, before) = (c128.phi2_cycles(), c128.cpu().total_cycles);
+    let half = c128.first_half().is_some();
+    c128.step_instruction();
+    c128.step_instruction();
+    assert_eq!(c128.cpu().total_cycles - before, 7);
+    assert_eq!(c128.phi2_cycles() - start, 4);
+    assert_eq!(c128.first_half().is_some(), half);
+}
+
+#[test]
+fn stepping_at_2_mhz_stops_at_every_instruction_and_changes_nothing() {
+    // INX  INY  LDA $D012  STA $0400,X  JMP $E00A.
+    let program = [
+        &speed(true)[..],
+        &[
+            0xE8, 0xC8, 0xAD, 0x12, 0xD0, 0x9D, 0x00, 0x04, 0x4C, 0x0A, 0xE0,
+        ],
+    ]
+    .concat();
+    let mut ticked = running(&program);
+    let mut stepped = ticked.clone();
+    while stepped.cpu().regs.pc != 0xE00A || !stepped.cpu().instruction_complete() {
+        stepped.step_instruction();
+    }
+    let mut halves = 0;
+    for _ in 0..2000 {
+        for next in [0xE00B, 0xE00C, 0xE00F, 0xE012, 0xE00A] {
+            assert!(stepped.step_instruction() > 0);
+            assert_eq!(stepped.cpu().regs.pc, next);
+            halves += u32::from(stepped.first_half().is_some());
+        }
+    }
+    assert!(halves > 100, "{halves} instructions ended half-way");
+    if stepped.first_half().is_some() {
+        stepped.tick();
+    }
+    while ticked.phi2_cycles() < stepped.phi2_cycles() {
+        ticked.tick();
+    }
+    assert!(
+        postcard::to_allocvec(&ticked).expect("encode")
+            == postcard::to_allocvec(&stepped).expect("encode")
+    );
+}
+
+#[test]
+fn the_vic_shows_the_8502s_bytes_at_2_mhz_unless_it_is_blanked() {
+    let colours = |blank: bool, fast: bool| {
+        // LDA #$0B or #$1B  STA $D011, then the speed, then spin.
+        let d011 = if blank { 0x0B } else { 0x1B };
+        let mut program = vec![0xA9, d011, 0x8D, 0x11, 0xD0];
+        program.extend(speed(fast));
+        program.extend([0x4C, 0x0F, 0xE0]);
+        let c128 = running(&program);
+        let mut seen = c128.framebuffer().to_vec();
+        seen.sort_unstable();
+        seen.dedup();
+        seen.len()
+    };
+    let steady = colours(false, false);
+    assert!(colours(false, true) > steady);
+    assert_eq!(colours(true, true), colours(true, false));
+}
