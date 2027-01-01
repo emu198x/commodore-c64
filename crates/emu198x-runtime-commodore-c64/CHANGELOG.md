@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.0](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.58.11...emu198x-runtime-commodore-c64-v0.59.0) - 2027-01-01
+
+### Added
+
+- *(c128)* add the control ports and RESTORE
+
 ## [0.58.11](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.58.10...emu198x-runtime-commodore-c64-v0.58.11) - 2027-01-01
 
 ### Added
