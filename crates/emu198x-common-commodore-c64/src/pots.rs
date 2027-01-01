@@ -56,7 +56,7 @@ impl PotSource {
 /// The conversion in progress on both lines, X then Y. The phase within the
 /// period is the machine's cycle count, so it isn't kept here.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct PotConversion {
+pub struct PotConversion {
     /// Charge on each line, above [`THRESHOLD`] once it reads high.
     charge: [u64; 2],
     /// The count each line has reached, which stops as it reads high.
