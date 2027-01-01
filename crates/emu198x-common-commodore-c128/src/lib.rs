@@ -124,10 +124,12 @@ struct Memory {
 
 impl Memory {
     /// The port's pins as the 8502 reads them: its outputs, and the inputs
-    /// pulled high except where something drives them. Bit 6 is the CAPS
-    /// LOCK key, bit 4 the cassette sense line; neither is pressed.
+    /// that are pulled up. Those are the banking lines (bits 0-2), cassette
+    /// sense (4) and CAPS LOCK (6), with neither key down. The cassette's
+    /// write and motor lines (3 and 5) have no pull-up, and bit 7 is not
+    /// connected (VICE `mem_pla_config_changed`).
     fn port_pins(&self) -> u8 {
-        (self.port_data & self.port_direction) | !self.port_direction
+        (self.port_data & self.port_direction) | (0x57 & !self.port_direction)
     }
 
     /// Port bit 0 picks the colour RAM bank the CPU sees, bit 1 the one the
