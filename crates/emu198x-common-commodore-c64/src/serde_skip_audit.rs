@@ -14,6 +14,11 @@
 //! 6510 and the drives' 6502s), so a C64 restore cannot change it. Every other
 //! field affecting chip execution is serialised.
 //!
+//! The serial bus's `fast` lines are the third. They only repeat what the
+//! C128's CIA 1 and the drives' CIAs are driving, all of which is serialised,
+//! and the runtime's `set_iec_bus` has each of them drive the lines again after
+//! a restore.
+//!
 //! The previous audit named only the SID source file. It therefore missed seven
 //! skipped VIC-II sprite-pipeline fields and treated queued SID audio as
 //! disposable even though the runtime drains it only at frame boundaries. This
@@ -153,6 +158,14 @@ mod tests {
             && next_line.map(str::trim) == Some("pub(crate) variant: Variant,")
     }
 
+    /// The fast serial lines, which every device on the bus drives again after a
+    /// restore (see the module documentation).
+    fn is_reviewed_fast_serial(path: &Path, annotation: &str, next_line: Option<&str>) -> bool {
+        path == Path::new("crates/emu198x-common-commodore-iec/src/lib.rs")
+            && annotation == "#[serde(skip)]"
+            && next_line.map(str::trim) == Some("fast: FastLines,")
+    }
+
     #[test]
     fn c64_runtime_stack_has_no_unreviewed_serde_skips() {
         let root = workspace_root();
@@ -175,6 +188,7 @@ mod tests {
         let mut skips = Vec::new();
         let mut reviewed_caches = 0;
         let mut reviewed_variants = 0;
+        let mut reviewed_fast_lines = 0;
         for (label, path) in sources {
             let source = std::fs::read_to_string(&path)
                 .unwrap_or_else(|err| panic!("audit cannot read {}: {err}", path.display()));
@@ -185,6 +199,8 @@ mod tests {
                     reviewed_caches += 1;
                 } else if is_reviewed_cpu_variant(relative, annotation, next_line) {
                     reviewed_variants += 1;
+                } else if is_reviewed_fast_serial(relative, annotation, next_line) {
+                    reviewed_fast_lines += 1;
                 } else {
                     skips.push(format!("  {}:{line}: {annotation}", relative.display()));
                 }
@@ -198,6 +214,10 @@ mod tests {
         assert_eq!(
             reviewed_variants, 1,
             "the reviewed 6502 variant must occur exactly once"
+        );
+        assert_eq!(
+            reviewed_fast_lines, 1,
+            "the reviewed fast serial lines must occur exactly once"
         );
         assert!(
             skips.is_empty(),
