@@ -1,4 +1,4 @@
-//! AM29F040B flash chip (the EasyFlash pair).
+//! AM29F040B flash chip: the EasyFlash pair, and the C128's GMod2.
 //!
 //! Ported from VICE's `flash040core.c` (AM29F040B variant only): the JEDEC
 //! command state machine driven by writes — unlock at `$555`/`$2AA` (11-bit
@@ -18,7 +18,7 @@ use std::cell::Cell;
 use serde::{Deserialize, Serialize};
 
 /// 512 KiB per chip.
-pub(crate) const FLASH_SIZE: usize = 0x8_0000;
+pub const FLASH_SIZE: usize = 0x8_0000;
 
 const MANUFACTURER_ID: u8 = 0x01;
 const DEVICE_ID: u8 = 0xA4;
@@ -54,7 +54,8 @@ enum State {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub(crate) struct Flash040 {
+/// One chip.
+pub struct Flash040 {
     data: Vec<u8>,
     state: State,
     base_state: State,
@@ -70,7 +71,8 @@ pub(crate) struct Flash040 {
 
 impl Flash040 {
     /// Wraps a 512 KiB image (shorter input is padded with `$FF` — erased).
-    pub(crate) fn new(mut data: Vec<u8>) -> Self {
+    #[must_use]
+    pub fn new(mut data: Vec<u8>) -> Self {
         data.resize(FLASH_SIZE, 0xFF);
         Self {
             data,
@@ -128,7 +130,7 @@ impl Flash040 {
     }
 
     /// One phi2 cycle: advance any pending erase.
-    pub(crate) fn tick(&mut self) {
+    pub fn tick(&mut self) {
         if self.erase_countdown == 0 {
             return;
         }
@@ -164,7 +166,9 @@ impl Flash040 {
         }
     }
 
-    pub(crate) fn read(&self, addr: u32) -> u8 {
+    /// The byte at `addr`, or the status while a command runs.
+    #[must_use]
+    pub fn read(&self, addr: u32) -> u8 {
         let addr = addr as usize & (FLASH_SIZE - 1);
         match self.state {
             State::Autoselect => match addr & 0xFF {
@@ -183,7 +187,8 @@ impl Flash040 {
         }
     }
 
-    pub(crate) fn store(&mut self, addr: u32, byte: u8) {
+    /// A write, which is one step of a command.
+    pub fn store(&mut self, addr: u32, byte: u8) {
         let addr = addr & (FLASH_SIZE as u32 - 1);
         match self.state {
             State::Read => {

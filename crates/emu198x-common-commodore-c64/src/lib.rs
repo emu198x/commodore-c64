@@ -6,7 +6,7 @@
 //! The memory map rules ([`pla`]) and the program loader ([`prg_loader`]) are
 //! public because the C128 uses both in C64 mode, and the control ports
 //! ([`control_ports`]) and cartridge port ([`cartridge_port`]) because it has
-//! the same ones.
+//! the same ones. The flash chip ([`flash040`]) is on cartridges for both.
 
 mod action_replay;
 pub mod cartridge_port;
@@ -14,7 +14,7 @@ pub mod config;
 pub mod control_ports;
 mod easyflash;
 mod final_cartridge3;
-mod flash040;
+pub mod flash040;
 mod freeze_cart;
 pub mod keyboard;
 pub mod machine;
