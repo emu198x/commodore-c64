@@ -539,9 +539,9 @@ dependencies = [
 
 [[package]]
 name = "emu198x-western-digital-wd1770"
-version = "0.1.5"
+version = "0.1.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "089f914fe3e792fcacd33746d814f88d86c6e37cadf835afa5eae93f967249c3"
+checksum = "4c5c3f33f4650f3b903e056f3c5877add1fc2aad1d9cfc8c4b0357d1a8eb25cf"
 dependencies = [
  "serde",
 ]

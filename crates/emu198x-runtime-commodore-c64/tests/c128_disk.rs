@@ -504,6 +504,30 @@ fn a_1571_formats_both_sides_of_a_disk_from_a_d64() {
     case.wait_for(&mut session, 200, &["KEPT", "READY."]);
 }
 
+#[test]
+#[ignore = "FIXTURE: requires the C128 ROMs plus the 1541, 1571 and 1581 DOS ROMs"]
+fn a_1581_formats_a_blank_disk() {
+    let case = Case {
+        model: C128Model::C128Pal,
+        drive: DriveKind::C1581,
+        eighty_column: false,
+    };
+    let blank = vec![0; 819_200];
+    let mut session = case.session(&blank);
+    let mut media = MediaSet::new();
+    media.push(MediaImage::new("drive-8", MediaKind::Disk, &blank).writable(true));
+    session.machine_mut().load_media(&media).expect("insert");
+    // It looks for a boot sector first, and tries hard.
+    case.wait_for(&mut session, 1_500, &["READY."]);
+    case.command(
+        &mut session,
+        "OPEN1,8,15,\"N0:BLANK,2S\":CLOSE1:PRINT\"DONE\"",
+    );
+    case.wait_for(&mut session, 3_000, &["DONE", "READY."]);
+    case.command(&mut session, "DIRECTORY");
+    case.wait_for(&mut session, 400, &["3160 BLOCKS FREE.", "READY."]);
+}
+
 /// The drives fall behind while the C128 leaves the serial bus alone, then
 /// catch up. Nothing may come out differently from running them side by side.
 #[test]
