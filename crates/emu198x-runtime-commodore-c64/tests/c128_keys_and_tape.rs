@@ -19,8 +19,8 @@ use emu198x_shell::{
 
 type Session = HeadlessSession<C128Runtime, C64SessionQueryProvider>;
 
-/// Where the stub program reads its port direction.
-const DIRECTION: u16 = 0x0410;
+/// Where the stub program reads its port direction: a byte that powers on at 0.
+const DIRECTION: u16 = 0x0490;
 
 /// What no key down looks like to [`stub_session`]'s program.
 const NO_KEYS: [u8; 4] = [0xFF, 0xFF, 0xFF, 0x57];
@@ -38,7 +38,8 @@ fn stub_session() -> Session {
         program.extend([0xA9, select, 0x8D, 0x2F, 0xD0]);
         program.extend([0xAD, 0x01, 0xDC, 0x8D, line, 0x04]);
     }
-    program.extend([0xAD, 0x10, 0x04, 0x85, 0x00]);
+    let [lo, hi] = DIRECTION.to_le_bytes();
+    program.extend([0xAD, lo, hi, 0x85, 0x00]);
     program.extend([0xA5, 0x01, 0x8D, 0x03, 0x04, 0x4C, 0x00, 0xE0]);
     kernal[0x2000..0x2000 + program.len()].copy_from_slice(&program);
     kernal[0x3FFC..0x3FFE].copy_from_slice(&[0x00, 0xE0]);

@@ -97,6 +97,8 @@ fn boot(session: &mut Session, eighty_column: bool) {
     wait_for(session, eighty_column, 9000, |text| {
         asks_after(text, "CP/M 3.0", &[])
     });
+    // It can miss a key pressed as the prompt appears.
+    session.run_frames(25).expect("frames");
 }
 
 fn boots_and_lists(disk: &str, drive: DriveKind, cases: &[(C128Model, bool)], files: &[&str]) {

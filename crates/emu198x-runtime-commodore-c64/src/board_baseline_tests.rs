@@ -1,5 +1,6 @@
 //! Original whole-runtime bytes and native output before fixed-owner extraction.
 use crate::{C64FamilyMachine, C64FamilyRuntime, C64Runtime, C128Model, C128Runtime, Model};
+use emu198x_common_commodore_c64::memory::fill_power_on_ram;
 use emu198x_shell::{
     AudioCapture, CapturedFrame, FamilyRuntime, FirmwareImage, FirmwareSet, HostIo,
     LatestFrameCapture, MachineCore, MachineTime, NullTraceSink, ResetKind, StopReason,
@@ -66,6 +67,16 @@ fn c128(model: C128Model) -> C128Runtime {
         f.push(FirmwareImage::new(id, data));
     }
     let mut r = C128Runtime::from_firmware(model, &f).expect("synthetic ROMs");
+    // Version 25's RAM came up blank.
+    let mut state = r.snapshot().expect("first state");
+    let mut ram = vec![0; 0x2_0000];
+    fill_power_on_ram(&mut ram);
+    let at = state
+        .windows(ram.len())
+        .position(|bytes| bytes == ram)
+        .expect("the RAM");
+    state[at..at + ram.len()].fill(0);
+    r.restore(&state).expect("blank RAM");
     for a in 0x400..0x800 {
         r.machine_mut().poke(a, 0x41);
     }
