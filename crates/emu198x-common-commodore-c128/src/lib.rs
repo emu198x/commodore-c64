@@ -1391,12 +1391,17 @@ impl C128 {
         self.memory.colour[index] = value & 0x0F;
     }
 
-    /// Whether nothing answers at `addr` in C64 mode: the MMU's registers have
-    /// gone, no second SID is fitted, and the cartridge, if there is one, has
-    /// not answered. The CPU then reads the byte the VIC fetched in the Phi1
-    /// half of this cycle, as on a C64.
-    fn c64_mode_open_bus(&self, addr: u16) -> bool {
-        self.memory.c64_mode.active() && matches!(addr >> 8, 0xD5 | 0xD7 | 0xDE | 0xDF)
+    /// Whether nothing answers at `addr`: no second SID is fitted at `$D700`,
+    /// the cartridge, if there is one, has not answered at `$DE00-$DFFF`, and
+    /// in C64 mode the MMU's registers have gone from `$D500`. The CPU then
+    /// reads the byte the VIC fetched in the Phi1 half of this cycle, as on a
+    /// C64. VICE bug 1531 (2021) has readings of all three pages from two real
+    /// machines in C128 mode, which vary as that byte does.
+    fn open_io(&self, addr: u16) -> bool {
+        match addr >> 8 {
+            0xD5 => self.memory.c64_mode.active(),
+            page => matches!(page, 0xD7 | 0xDE | 0xDF),
+        }
     }
 
     /// An MMU register. MCR bits 4 and 5 are the cartridge port's `/GAME` and
@@ -1429,7 +1434,7 @@ impl C128 {
             return byte;
         }
         match addr {
-            _ if self.c64_mode_open_bus(addr) => self.vic.phi1_data(),
+            _ if self.open_io(addr) => self.vic.phi1_data(),
             0xD000..=0xD3FF => self.vic.read((addr & 0x3F) as u8),
             0xD400..=0xD4FF => self.sid.cpu_read((addr & 0x1F) as u8),
             0xD500..=0xD5FF => self.mmu_read(addr),
@@ -1470,7 +1475,7 @@ impl C128 {
             return byte;
         }
         match addr {
-            _ if self.c64_mode_open_bus(addr) => self.vic.phi1_data(),
+            _ if self.open_io(addr) => self.vic.phi1_data(),
             0xD000..=0xD3FF => self.vic.peek((addr & 0x3F) as u8),
             0xD500..=0xD5FF => self.mmu_read(addr),
             0xD600..=0xD6FF => self.vdc.peek(addr),
@@ -1496,7 +1501,7 @@ impl C128 {
                     self.memory.cartridge.io_write(addr, value);
                 }
             }
-            _ if self.c64_mode_open_bus(addr) => {}
+            _ if self.open_io(addr) => {}
             0xD000..=0xD3FF => self.vic.write((addr & 0x3F) as u8, value),
             0xD400..=0xD4FF => self.sid.write((addr & 0x1F) as u8, value),
             0xD500..=0xD5FF => match self.mmu.write((addr & 0xFF) as u8, value) {
