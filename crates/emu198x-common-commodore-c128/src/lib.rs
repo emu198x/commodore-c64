@@ -25,8 +25,9 @@
 //! (`function_rom`).
 //!
 //! The reference is VICE (`src/c128`, `src/vdc`), with the Commodore
-//! C-128/C128D Service Manual (1987) for C64 mode and the 2 MHz clock. Not
-//! modelled yet: fast serial.
+//! C-128/C128D Service Manual (1987) for C64 mode, the 2 MHz clock and the fast
+//! serial bus. That bus joins CIA 1's serial port to a 1571's or 1581's, and the
+//! MMU's FSDIR bit says which end sends.
 //!
 //! `$D030` bit 0 runs the 8502 at 2 MHz, in both modes. It then has the bus in
 //! both halves of each phi2 cycle and the VIC no longer stops it, but memory
@@ -1046,9 +1047,9 @@ impl C128 {
     /// finished a frame.
     pub fn tick_with_iec_bus(&mut self, bus: &mut IecBus) -> bool {
         self.read_serial_lines(bus);
-        let before = self.serial_outputs();
+        let before = (self.serial_outputs(), self.fast_serial_outputs());
         let frame_complete = self.tick();
-        if self.serial_outputs() != before {
+        if (self.serial_outputs(), self.fast_serial_outputs()) != before {
             self.sync_iec_bus(bus);
         }
         frame_complete
@@ -1063,19 +1064,58 @@ impl C128 {
         !self.mmu.cpu_8502()
             || self.vic.fast_mode()
             || (0xDD00..=0xDDFF).contains(&self.cpu.addr)
+            || self.needs_fast_serial_lines()
             || (self.vic.raster_line() + 1 == self.vic.model().lines_per_frame()
                 && self.vic.raster_cycle() + 1 == self.vic.model().cycles_per_line())
     }
 
-    /// Put CIA 2's serial outputs on the bus and read its lines back. Safe to
+    /// Whether CIA 1's serial port is listening to the fast serial lines, which
+    /// it does by itself whatever the CPU is doing.
+    #[must_use]
+    pub fn hears_fast_serial(&self) -> bool {
+        !self.mmu.fast_serial_out()
+    }
+
+    /// Whether the fast serial lines matter to the next cycle: CIA 1 is sending
+    /// on them, or the computer may notice what it has received. It can read
+    /// SDR or the interrupts, be interrupted, or have a timer counting CNT.
+    fn needs_fast_serial_lines(&self) -> bool {
+        const SERIAL_OUTPUT: u8 = 0x40;
+        const COUNTS_CNT: u8 = 0x20;
+        if self.mmu.fast_serial_out() {
+            return self.cia1.cra() & SERIAL_OUTPUT != 0;
+        }
+        (self.cpu.addr & 0xFF0E == 0xDC0C)
+            || self.cia1.icr_mask() & 0x08 != 0
+            || (self.cia1.cra() | self.cia1.crb()) & COUNTS_CNT != 0
+    }
+
+    /// Put the computer's serial outputs on the bus and read its lines back. Safe to
     /// repeat: it changes nothing once the two agree.
     pub fn sync_iec_bus(&mut self, bus: &mut IecBus) {
         bus.write_cpu_port_a(self.serial_outputs());
+        let (srq, data) = self.fast_serial_outputs();
+        bus.write_cpu_fast_lines(srq, data);
         self.read_serial_lines(bus);
     }
 
     fn read_serial_lines(&mut self, bus: &IecBus) {
         self.cia2.pa_in = (self.cia2.pa_in & 0x3F) | (bus.cpu_port() & 0xC0);
+        // CIA 1's serial port sees only itself while it is the sender.
+        let listening = !self.mmu.fast_serial_out();
+        self.cia1.cnt_in = !listening || bus.fast_srq_high();
+        self.cia1.sp_in = !listening || bus.fast_data_high();
+    }
+
+    /// The levels CIA 1's CNT and SP put on SRQ and the fast serial data. The
+    /// MMU's FSDIR turns the buffers between them (*C-128/C128D Service
+    /// Manual*, Commodore, 1987, "The Fast Serial Bus").
+    fn fast_serial_outputs(&self) -> (bool, bool) {
+        if self.mmu.fast_serial_out() {
+            (self.cia1.cnt_line(), self.cia1.sp_line())
+        } else {
+            (true, true)
+        }
     }
 
     /// The serial lines CIA 2 pulls low, as [`IecBus::write_cpu_port_a`] takes

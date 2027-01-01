@@ -303,6 +303,10 @@ impl<B: Board> C128Core<B> {
     pub fn needs_serial_bus(&self) -> bool {
         self.inner.needs_serial_bus()
     }
+    /// Forward the `C128::hears_fast_serial` operation.
+    pub fn hears_fast_serial(&self) -> bool {
+        self.inner.hears_fast_serial()
+    }
     /// Forward the `C128::sync_iec_bus` operation.
     pub fn sync_iec_bus(&mut self, bus: &mut IecBus) {
         self.inner.sync_iec_bus(bus)

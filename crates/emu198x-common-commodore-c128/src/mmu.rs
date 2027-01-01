@@ -112,6 +112,11 @@ impl Mmu {
         self.key_80_columns = down;
     }
 
+    /// FSDIR, MCR bit 3: the fast serial buffers point outwards.
+    pub(crate) fn fast_serial_out(&self) -> bool {
+        self.regs[5] & 0x08 != 0
+    }
+
     /// Whether the 40/80 DISPLAY key is down.
     pub(crate) fn key_80_columns(&self) -> bool {
         self.key_80_columns
