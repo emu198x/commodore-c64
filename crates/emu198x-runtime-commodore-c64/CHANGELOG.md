@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.60.3](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.60.2...emu198x-runtime-commodore-c64-v0.60.3) - 2027-01-01
+
+### Added
+
+- *(runtime)* load, save and autoload C128 tapes, and press its own keys
+
 ## [0.60.2](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.60.1...emu198x-runtime-commodore-c64-v0.60.2) - 2027-01-01
 
 ### Added
