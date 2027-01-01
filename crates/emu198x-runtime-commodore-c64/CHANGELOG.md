@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.61.0](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.60.5...emu198x-runtime-commodore-c64-v0.61.0) - 2027-01-01
+
+### Added
+
+- *(runtime)* fit, save and reset a C128's RAM expansion
+- *(c128)* give the C128 a 1571 as its first drive
+
 ## [0.60.5](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.60.4...emu198x-runtime-commodore-c64-v0.60.5) - 2027-01-01
 
 ### Added

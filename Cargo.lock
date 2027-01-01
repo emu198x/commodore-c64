@@ -250,7 +250,7 @@ dependencies = [
 
 [[package]]
 name = "emu198x-common-commodore-c128"
-version = "0.57.5"
+version = "0.57.6"
 dependencies = [
  "emu198x-commodore-datasette",
  "emu198x-common-commodore-c64",
@@ -270,7 +270,7 @@ dependencies = [
 
 [[package]]
 name = "emu198x-common-commodore-c64"
-version = "0.57.11"
+version = "0.57.12"
 dependencies = [
  "emu198x-commodore-datasette",
  "emu198x-common-commodore-iec",
@@ -377,42 +377,42 @@ dependencies = [
 
 [[package]]
 name = "emu198x-machine-commodore-c128-ntsc"
-version = "0.56.5"
+version = "0.56.6"
 dependencies = [
  "emu198x-common-commodore-c128",
 ]
 
 [[package]]
 name = "emu198x-machine-commodore-c128-pal"
-version = "0.56.5"
+version = "0.56.6"
 dependencies = [
  "emu198x-common-commodore-c128",
 ]
 
 [[package]]
 name = "emu198x-machine-commodore-c64-ntsc-breadbin"
-version = "0.55.10"
+version = "0.55.11"
 dependencies = [
  "emu198x-common-commodore-c64",
 ]
 
 [[package]]
 name = "emu198x-machine-commodore-c64-pal-breadbin"
-version = "0.55.10"
+version = "0.55.11"
 dependencies = [
  "emu198x-common-commodore-c64",
 ]
 
 [[package]]
 name = "emu198x-machine-commodore-c64c-ntsc"
-version = "0.55.10"
+version = "0.55.11"
 dependencies = [
  "emu198x-common-commodore-c64",
 ]
 
 [[package]]
 name = "emu198x-machine-commodore-c64c-pal"
-version = "0.55.10"
+version = "0.55.11"
 dependencies = [
  "emu198x-common-commodore-c64",
 ]
@@ -471,7 +471,7 @@ checksum = "6f2ba7497eca8518d699c343359c6bebab174fa7dbbb400f4189e3d8dadec356"
 
 [[package]]
 name = "emu198x-runtime-commodore-c64"
-version = "0.60.5"
+version = "0.61.0"
 dependencies = [
  "emu198x-common-commodore-c128",
  "emu198x-common-commodore-c64",
