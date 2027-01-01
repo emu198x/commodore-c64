@@ -14,7 +14,7 @@ repository.workspace = true
 emu198x-mos-vic-ii = "0.1.4"
 emu198x-mos-cia-6526 = "0.1.0"
 emu198x-mos-6502 = "0.6.1"
-emu198x-common-commodore-c64 = { path = "../emu198x-common-commodore-c64", version = "0.57.6" }
+emu198x-common-commodore-c64 = { path = "../emu198x-common-commodore-c64", version = "0.57.7" }
 emu198x-common-commodore-iec = { path = "../emu198x-common-commodore-iec", version = "0.53.5" }
 emu198x-esp-at-modem = { version = "0.53.0", features = ["query"] }
 emu198x-shell = { workspace = true }
