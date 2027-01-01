@@ -12,8 +12,9 @@ mod freeze_cart;
 pub mod keyboard;
 pub mod machine;
 pub mod memory;
+pub mod pla;
 mod pots;
-mod prg_loader;
+pub mod prg_loader;
 mod reu;
 mod serde_skip_audit;
 

@@ -9,7 +9,7 @@
 use format198x_commodore_c64_prg::PrgFile;
 
 /// Raw RAM, bypassing ROM overlays and I/O.
-pub(crate) trait RamAccess {
+pub trait RamAccess {
     /// Reads one byte of raw RAM.
     fn ram_read(&self, addr: u16) -> u8;
 
@@ -29,7 +29,7 @@ const BASIC_START: u16 = 0x0801;
 /// # Errors
 ///
 /// Returns an error if the file is too short to hold its load address.
-pub(crate) fn load_prg(ram: &mut impl RamAccess, data: &[u8]) -> Result<u16, String> {
+pub fn load_prg(ram: &mut impl RamAccess, data: &[u8]) -> Result<u16, String> {
     let prg = PrgFile::parse(data).map_err(|error| error.to_string())?;
     for (index, byte) in prg.data.iter().copied().enumerate() {
         ram.ram_write(prg.load_address.wrapping_add(index as u16), byte);
