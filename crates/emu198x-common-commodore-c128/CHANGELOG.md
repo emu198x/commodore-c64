@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.57.6](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-c128-v0.57.5...emu198x-common-commodore-c128-v0.57.6) - 2027-01-01
+
+### Added
+
+- *(c128)* add GeoRAM and the REU
+
 ## [0.57.5](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-c128-v0.57.4...emu198x-common-commodore-c128-v0.57.5) - 2027-01-01
 
 ### Added
