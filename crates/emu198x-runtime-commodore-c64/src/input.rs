@@ -45,6 +45,7 @@
 
 use crate::boards::C64;
 use crate::user_port_joysticks::Adapter;
+use emu198x_common_commodore_c64::ControlPorts;
 use emu198x_shell::InputEvent;
 
 /// Map a Seam-2 input port onto the C64's case-labelled control port.
@@ -108,9 +109,17 @@ pub(crate) fn apply_input_event(machine: &mut C64, event: &InputEvent) {
                 machine.set_cart_freeze(*pressed);
             }
         }
+        _ => apply_control_port_event(machine.control_ports_mut(), event),
+    }
+}
+
+/// Apply one host input event to the control ports: joysticks, paddles and a
+/// 1351 mouse. Any other event is dropped.
+pub(crate) fn apply_control_port_event(ports: &mut ControlPorts, event: &InputEvent) {
+    match event {
         InputEvent::PointerMotion { device, dx, dy } if device.as_ref() == "mouse-1" => {
-            if let Some(port) = attached_mouse_port(machine) {
-                machine.move_mouse_1351(port, *dx, *dy);
+            if let Some(port) = attached_mouse_port(ports) {
+                ports.move_mouse_1351(port, *dx, *dy);
             }
         }
         InputEvent::PointerButton {
@@ -118,8 +127,8 @@ pub(crate) fn apply_input_event(machine: &mut C64, event: &InputEvent) {
             button,
             pressed,
         } if device.as_ref() == "mouse-1" => {
-            if let Some(port) = attached_mouse_port(machine) {
-                machine.set_mouse_1351_button(port, button.as_ref(), *pressed);
+            if let Some(port) = attached_mouse_port(ports) {
+                ports.set_mouse_1351_button(port, button.as_ref(), *pressed);
             }
         }
         InputEvent::Button {
@@ -133,7 +142,7 @@ pub(crate) fn apply_input_event(machine: &mut C64, event: &InputEvent) {
             let Some(control) = canonical_control(name.as_ref()) else {
                 return;
             };
-            let _ = machine.set_joystick_control(machine_port, control, *pressed);
+            let _ = ports.set_joystick_control(machine_port, control, *pressed);
         }
         InputEvent::Axis { port, name, value } => {
             let Some(machine_port) = machine_port(*port) else {
@@ -145,7 +154,7 @@ pub(crate) fn apply_input_event(machine: &mut C64, event: &InputEvent) {
             // The paddle pot is an 8-bit reading on the selected control port;
             // the SID surfaces it at POTX/POTY once the CIA #1 mux selects that
             // port. Flip at the source if a title reads inverted.
-            let _ = machine.set_paddle(machine_port, axis, axis_to_pot8(*value));
+            let _ = ports.set_paddle(machine_port, axis, axis_to_pot8(*value));
         }
         _ => {}
     }
@@ -168,10 +177,8 @@ pub(crate) fn apply_user_port_event(adapter: &mut Adapter, event: &InputEvent) {
 /// ports in order (1, then 2). The C64 wires a mouse to whichever port the
 /// user plugs it into; the host has a single pointer, so the first attached
 /// port receives its motion and buttons.
-fn attached_mouse_port(machine: &C64) -> Option<u8> {
-    [1, 2]
-        .into_iter()
-        .find(|&port| machine.has_mouse_1351(port))
+fn attached_mouse_port(ports: &ControlPorts) -> Option<u8> {
+    [1, 2].into_iter().find(|&port| ports.has_mouse_1351(port))
 }
 
 /// Map an axis name to a paddle pot index: 0 = X (POTX), 1 = Y (POTY).

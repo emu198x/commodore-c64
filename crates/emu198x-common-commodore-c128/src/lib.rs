@@ -15,6 +15,9 @@
 //! rules until the next reset. The VIC-IIe's two extra registers and the VDC
 //! stay within reach, as on a real C128.
 //!
+//! The control ports are wired as the C64's are, in both modes, and so is
+//! RESTORE, which pulls the 8502's NMI line.
+//!
 //! The reference is VICE (`src/c128`, `src/vdc`), with the Commodore
 //! C-128/C128D Service Manual (1987) for C64 mode. Not modelled yet: 2 MHz
 //! mode (`$D030` bit 0 is held but the 8502 stays at 1 MHz), fast serial, the
@@ -28,7 +31,9 @@ pub use c64_mode::C64Mode;
 use emu198x_common_commodore_c64::KeyboardMatrix;
 use emu198x_common_commodore_c64::pla::{self, Selected};
 use emu198x_common_commodore_c64::prg_loader::{self, RamAccess};
-use emu198x_common_commodore_c64::{C64Timing, TIMING_NTSC_BREADBIN, TIMING_PAL_BREADBIN};
+use emu198x_common_commodore_c64::{
+    C64Timing, ControlPorts, PotConversion, TIMING_NTSC_BREADBIN, TIMING_PAL_BREADBIN,
+};
 use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
 use emu198x_mos_cia_6526::{Cia6526, CiaModel};
@@ -40,6 +45,8 @@ use mmu::{Mmu, MmuEvent, Target};
 use serde::{Deserialize, Serialize};
 use vdc::Vdc;
 
+/// The raster line on which the RESTORE key moves. See [`C128::set_restore`].
+const RESTORE_LINE: u16 = 100;
 const RAM_SIZE: usize = 0x2_0000;
 /// Where BASIC 7.0's program text starts, and the pointer to its end.
 const BASIC_TEXT_START: u16 = 0x1C01;
@@ -215,6 +222,23 @@ pub struct C128 {
     extra_keys: [u8; 3],
     phi2_cycles: u64,
     frame_count: u64,
+    /// Left out of the serialised machine, as [`Memory::c64_mode`] is. See
+    /// [`C128::port_state`].
+    #[serde(skip)]
+    port_state: PortState,
+    /// RESTORE is down. It is the host's key, so no save holds it.
+    #[serde(skip)]
+    restore_key: bool,
+    /// RESTORE is pulling the NMI line. It follows the key at [`RESTORE_LINE`].
+    #[serde(skip)]
+    restore_nmi: bool,
+}
+
+/// The control ports, and the paddle conversion the SID has in progress.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortState {
+    ports: ControlPorts,
+    pots: PotConversion,
 }
 
 impl C128 {
@@ -275,6 +299,9 @@ impl C128 {
             extra_keys: [0; 3],
             phi2_cycles: 0,
             frame_count: 0,
+            port_state: PortState::default(),
+            restore_key: false,
+            restore_nmi: false,
         };
         machine.refresh_keyboard_scan();
         machine.refresh_vic_bank();
@@ -301,6 +328,44 @@ impl C128 {
     pub fn set_c64_mode(&mut self, mode: C64Mode) -> Result<(), RomError> {
         self.memory.c64_mode = mode.validated()?;
         Ok(())
+    }
+
+    /// The control ports' state. A serialised machine does not include this, so
+    /// a save has to carry it as well.
+    #[must_use]
+    pub const fn port_state(&self) -> PortState {
+        self.port_state
+    }
+
+    /// Put back a saved [`Self::port_state`]. `None` is a save from before the
+    /// C128 had control ports: nothing is plugged in, and the conversion in
+    /// progress is of open lines.
+    pub fn set_port_state(&mut self, state: Option<PortState>) {
+        self.port_state = state.unwrap_or_else(|| {
+            let ports = ControlPorts::default();
+            PortState {
+                ports,
+                pots: ports.steady_pots(self.phi2_cycles, &self.cia1),
+            }
+        });
+        self.refresh_keyboard_scan();
+    }
+
+    /// What is plugged into the control ports.
+    pub fn control_ports_mut(&mut self) -> &mut ControlPorts {
+        &mut self.port_state.ports
+    }
+
+    /// Hold the RESTORE key down or let it up. It is not on the keyboard
+    /// matrix: it pulls the 8502's NMI line, as CIA 2 does, and the CPU takes
+    /// one interrupt as it goes down.
+    ///
+    /// The key moves when the beam next reaches line 100. Scripts deliver keys
+    /// between frames, which on an NTSC machine is always while the C128
+    /// KERNAL scans the keyboard. Its NMI handler cannot see RUN/STOP then, so
+    /// RUN/STOP and RESTORE would never work together from a script.
+    pub fn set_restore(&mut self, down: bool) {
+        self.restore_key = down;
     }
 
     /// The television standard this machine was built for.
@@ -406,12 +471,13 @@ impl C128 {
     }
 
     /// Hold the keys that are down on `previous`, the machine this one
-    /// replaces at a reset. The KERNAL looks at the 40/80 and Commodore keys
-    /// as it starts.
+    /// replaces at a reset, and leave its control ports as they are. The
+    /// KERNAL looks at the 40/80 and Commodore keys as it starts.
     pub fn keep_keys(&mut self, previous: &Self) {
         self.keyboard = previous.keyboard.clone();
         self.extra_keys = previous.extra_keys;
         self.mmu.set_80_column_key(previous.mmu.key_80_columns());
+        self.port_state.ports = previous.port_state.ports;
         self.refresh_keyboard_scan();
     }
 
@@ -564,11 +630,20 @@ impl C128 {
         self.refresh_keyboard_scan();
         self.cia1.tick();
         self.cia2.tick();
+        self.port_state.ports.tick_pots(
+            &mut self.port_state.pots,
+            self.phi2_cycles,
+            &self.cia1,
+            &mut self.sid,
+        );
         self.refresh_vic_bank();
+        if self.restore_nmi != self.restore_key && self.vic.raster_line() == RESTORE_LINE {
+            self.restore_nmi = self.restore_key;
+        }
         let irq = self.vic.irq || self.cia1.irq;
         if self.mmu.cpu_8502() {
             self.cpu.irq = irq;
-            self.cpu.nmi = self.cia2.irq;
+            self.cpu.nmi = self.cia2.irq || self.restore_nmi;
             self.cpu.rdy = !self.vic.ba_low || !self.cpu.rw;
             if self.cpu.rdy {
                 if self.cpu.rw {
@@ -589,9 +664,15 @@ impl C128 {
                 }
             }
         }
+        let low = self
+            .port_state
+            .ports
+            .light_pen_line_low(&self.keyboard, &self.cia1);
+        self.vic.set_light_pen_line(low);
         self.sid.tick();
         if self.vic.take_frame_complete() {
             self.frame_count += 1;
+            self.port_state.ports.start_mouse_frame();
             return true;
         }
         false
@@ -764,7 +845,15 @@ impl C128 {
             0xD800..=0xDBFF => self.colour_read(addr),
             0xDC00..=0xDCFF => {
                 self.refresh_keyboard_scan();
-                self.cia1.read((addr & 0x0F) as u8)
+                // The ports read their pins, which a key or a stick can pull
+                // low against an output, as on the C64's board.
+                match addr & 0x0F {
+                    0x00 => self.cia1.port_a_drive_state() & self.cia1.pa_in,
+                    0x01 => self
+                        .cia1
+                        .timer_port_b_override(self.cia1.port_b_drive_state() & self.cia1.pb_in),
+                    reg => self.cia1.read(reg as u8),
+                }
             }
             0xDD00..=0xDDFF => self.cia2.read((addr & 0x0F) as u8),
             _ => 0xFF,
@@ -822,7 +911,8 @@ impl C128 {
         self.vic.set_bank((!self.cia2.pa) & 0x03);
     }
 
-    /// Scan the keyboard: the C64's matrix through CIA 1, plus the C128's
+    /// Scan the keyboard: the C64's matrix through CIA 1, which shares its
+    /// lines with the control ports as on a C64, plus the C128's
     /// extra rows, which pull port B low on the lines `$D02F` drives low.
     fn refresh_keyboard_scan(&mut self) {
         let (pa, mut pb) = self.keyboard.resolve_ports(
@@ -831,8 +921,8 @@ impl C128 {
                 .timer_port_b_override(self.cia1.port_b_drive_state()),
             self.cia1.ddr_a() & !self.cia1.port_a_latch(),
             self.cia1.ddr_b() & self.cia1.port_b_latch(),
-            0xFF,
-            0xFF,
+            self.port_state.ports.lines(2),
+            self.port_state.ports.lines(1),
         );
         let lines = self.vic.keyboard_lines();
         for (line, keys) in self.extra_keys.iter().enumerate() {

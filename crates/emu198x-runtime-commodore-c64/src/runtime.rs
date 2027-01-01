@@ -763,23 +763,23 @@ impl C64Runtime {
         self.supercpu = fitting;
         Ok(())
     }
+}
 
+impl<M: C64FamilyMachine> C64FamilyRuntime<M> {
     /// Plugs a 1351 proportional mouse into control port `Some(1 | 2)`, or
     /// unplugs it with `None`. Retained so a later reset re-attaches it, and so
     /// host pointer events know which port to drive. An out-of-range port is
     /// ignored.
     pub fn set_mouse_1351(&mut self, port: Option<u8>) {
         if let Some(current) = self.mouse_1351_port {
-            self.machine.detach_mouse_1351(current);
+            self.machine.control_ports_mut().detach_mouse_1351(current);
         }
         self.mouse_1351_port = match port {
-            Some(p) if self.machine.attach_mouse_1351(p) => Some(p),
+            Some(p) if self.machine.control_ports_mut().attach_mouse_1351(p) => Some(p),
             _ => None,
         };
     }
-}
 
-impl<M: C64FamilyMachine> C64FamilyRuntime<M> {
     /// The control port a 1351 mouse is plugged into, if any. Host pointer
     /// events route here.
     #[must_use]

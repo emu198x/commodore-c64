@@ -55,6 +55,22 @@ impl<B: Board> C128Core<B> {
     pub fn set_c64_mode(&mut self, mode: C64Mode) -> Result<(), RomError> {
         self.inner.set_c64_mode(mode)
     }
+    /// Forward the `C128::port_state` operation.
+    pub fn port_state(&self) -> PortState {
+        self.inner.port_state()
+    }
+    /// Forward the `C128::set_port_state` operation.
+    pub fn set_port_state(&mut self, state: Option<PortState>) {
+        self.inner.set_port_state(state)
+    }
+    /// Forward the `C128::control_ports_mut` operation.
+    pub fn control_ports_mut(&mut self) -> &mut ControlPorts {
+        self.inner.control_ports_mut()
+    }
+    /// Forward the `C128::set_restore` operation.
+    pub fn set_restore(&mut self, down: bool) {
+        self.inner.set_restore(down)
+    }
     /// Forward the original `C128::model` operation.
     pub fn model(&self) -> C128Model {
         self.inner.model()

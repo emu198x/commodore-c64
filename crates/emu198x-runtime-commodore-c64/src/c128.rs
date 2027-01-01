@@ -12,8 +12,8 @@
 //! their defaults: no transport, no loaders.
 
 use crate::boards::C128;
-use emu198x_common_commodore_c64::KeyboardMatrix;
 use emu198x_common_commodore_c64::timing::C64Timing;
+use emu198x_common_commodore_c64::{ControlPorts, KeyboardMatrix};
 use emu198x_common_commodore_c128::{C64Mode, C128Roms, RomError};
 use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
@@ -241,6 +241,10 @@ impl C64FamilyMachine for C128 {
         Self::keyboard_mut(self)
     }
 
+    fn control_ports_mut(&mut self) -> &mut ControlPorts {
+        Self::control_ports_mut(self)
+    }
+
     fn apply_input_event(&mut self, event: &InputEvent) {
         apply_c128_input_event(self, event);
     }
@@ -256,14 +260,16 @@ impl C64FamilyMachine for C128 {
         self.restore_snapshot_state(snapshot)
     }
 
-    /// The machine's C64 mode. Saves before version 29 have none, though from
-    /// version 28 they have the extras, left empty.
+    /// The machine's C64 mode, then its control ports. Saves before version 30
+    /// have no ports and those before version 29 no C64 mode either, though
+    /// from version 28 they have the extras, left empty.
     fn snapshot_extras(&self) -> Option<Vec<u8>> {
-        Some(postcard::to_allocvec(self.c64_mode()).expect("C64 mode always encodes"))
+        let extras = (self.c64_mode(), self.port_state());
+        Some(postcard::to_allocvec(&extras).expect("they always encode"))
     }
 
     fn extras_version() -> u32 {
-        crate::snapshot::C64_MODE_VERSION
+        crate::snapshot::C128_PORTS_VERSION
     }
 
     fn restore_snapshot_with_extras(
@@ -272,9 +278,13 @@ impl C64FamilyMachine for C128 {
         extras: &[u8],
     ) -> Result<(), String> {
         // A save from before C64 mode is in C128 mode and has no C64 ROMs.
-        let saved = match extras {
-            [] => C64Mode::default(),
-            extras => postcard::from_bytes(extras).map_err(|reason| reason.to_string())?,
+        let (saved, rest) = match extras {
+            [] => (C64Mode::default(), extras),
+            _ => postcard::take_from_bytes(extras).map_err(|reason| reason.to_string())?,
+        };
+        let ports = match rest {
+            [] => None,
+            _ => Some(postcard::from_bytes(rest).map_err(|reason| reason.to_string())?),
         };
         let c64_mode = saved.or_roms_of(self.c64_mode());
         let mut restored = self.clone();
@@ -282,13 +292,14 @@ impl C64FamilyMachine for C128 {
         restored
             .set_c64_mode(c64_mode)
             .map_err(|reason| reason.to_string())?;
+        restored.set_port_state(ports);
         *self = restored;
         Ok(())
     }
 
     /// The keys are held or locked down through a reset, and the KERNAL reads
     /// two of them as it starts: the Commodore key, for C64 mode, and 40/80.
-    /// The C64's ROMs stay in their sockets.
+    /// The C64's ROMs stay in their sockets, and the control ports as they are.
     fn keep_from_before_reset(&mut self, previous: &Self) {
         self.keep_keys(previous);
         self.set_c64_mode(previous.c64_mode().after_reset())
@@ -410,12 +421,13 @@ fn vdc_text_lines(c128: &C128) -> Vec<String> {
 }
 
 /// Keys reach the matrix the C64 shares; the `40/80` key latches which
-/// screen the KERNAL comes up on at the next reset. The C128's extra keys
-/// (keypad, ESC, TAB, ALT, HELP, LINE FEED, NO SCROLL), the joystick ports
-/// and RESTORE are not wired into the machine yet, so those events are
-/// dropped.
+/// screen the KERNAL comes up on at the next reset. Everything but a key is
+/// for the control ports, which are the C64's. The C128's extra keys (keypad,
+/// ESC, TAB, ALT, HELP, LINE FEED, NO SCROLL) are not wired into the machine
+/// yet, so those events are dropped.
 pub(crate) fn apply_c128_input_event(machine: &mut C128, event: &InputEvent) {
     let InputEvent::Key { name, pressed } = event else {
+        crate::input::apply_control_port_event(machine.control_ports_mut(), event);
         return;
     };
     let name = name.as_ref();
@@ -423,6 +435,8 @@ pub(crate) fn apply_c128_input_event(machine: &mut C128, event: &InputEvent) {
         machine.keyboard_mut().set_key(row, col, *pressed);
     } else if name.eq_ignore_ascii_case("shiftlock") {
         machine.keyboard_mut().set_shift_lock(*pressed);
+    } else if name.eq_ignore_ascii_case("restore") {
+        machine.set_restore(*pressed);
     } else if is_40_80_key(name) {
         machine.set_80_column_key(*pressed);
     }

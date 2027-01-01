@@ -389,3 +389,112 @@ fn a_prg_in_c64_mode_moves_basic_v2s_pointer() {
     assert_eq!([c128.ram(0x2D), c128.ram(0x2E)], [0x09, 0x08]);
     assert_eq!(c128.ram(0x1210), 0, "BASIC 7.0's is left alone");
 }
+
+/// A machine whose 8502 has the bus and spins, with CIA 1 set up as the
+/// KERNAL leaves it: port A drives the keyboard, port B reads it.
+fn machine_with_ports() -> C128 {
+    let mut c128 = machine(&handover_roms());
+    for _ in 0..400 {
+        c128.tick();
+    }
+    assert!(c128.running_8502());
+    c128.io_write(0xDC02, 0xFF);
+    c128.io_write(0xDC03, 0x00);
+    c128.io_write(0xDC00, 0xFF);
+    c128
+}
+
+#[test]
+fn both_joysticks_pull_their_own_cia_1_port() {
+    let mut c128 = machine_with_ports();
+    for (port, address) in [(1, 0xDC01), (2, 0xDC00)] {
+        assert_eq!(c128.io_read(address), 0xFF);
+        for (bit, control) in ["up", "down", "left", "right", "fire"].iter().enumerate() {
+            assert!(
+                c128.control_ports_mut()
+                    .set_joystick_control(port, control, true)
+            );
+            assert_eq!(c128.io_read(address), !(1 << bit), "port {port} {control}");
+            c128.control_ports_mut()
+                .set_joystick_control(port, control, false);
+        }
+    }
+}
+
+#[test]
+fn the_sid_reads_the_paddles_cia_1_selects() {
+    let mut c128 = machine_with_ports();
+    for (port, x, y) in [(1, 0xC8, 0x20), (2, 0x90, 0x44)] {
+        c128.control_ports_mut().set_paddle(port, 0, x);
+        c128.control_ports_mut().set_paddle(port, 1, y);
+    }
+    for (select, expected) in [
+        (0x40, (0xC8, 0x20)),
+        (0x80, (0x90, 0x44)),
+        (0x00, (0xFF, 0xFF)),
+    ] {
+        c128.io_write(0xDC00, select);
+        for _ in 0..1024 {
+            c128.tick();
+        }
+        assert_eq!((c128.io_read(0xD419), c128.io_read(0xD41A)), expected);
+    }
+}
+
+/// Fire on port 1 shares its line with the light pen.
+#[test]
+fn the_light_pen_line_latches_the_beam() {
+    let mut c128 = machine_with_ports();
+    while c128.raster_line() != 100 {
+        c128.tick();
+    }
+    c128.control_ports_mut()
+        .set_joystick_control(1, "fire", true);
+    c128.tick();
+    c128.tick();
+    assert_eq!(c128.vic_register(0x14), 100);
+}
+
+/// A machine whose KERNAL spins, with an NMI handler that counts at `$0401`.
+fn machine_counting_nmis() -> C128 {
+    let mut roms = handover_roms();
+    // $E100: INC $0401; RTI.
+    roms.0[0x2100..0x2104].copy_from_slice(&[0xEE, 0x01, 0x04, 0x40]);
+    roms.0[0x3FFA] = 0x00;
+    roms.0[0x3FFB] = 0xE1;
+    machine(&roms)
+}
+
+#[test]
+fn restore_interrupts_the_8502_once_a_press() {
+    let mut c128 = machine_counting_nmis();
+    for _ in 0..400 {
+        c128.tick();
+    }
+    for press in 1..=3 {
+        c128.set_restore(true);
+        c128.run_frame();
+        c128.run_frame();
+        assert_eq!(c128.ram(0x0401), press, "held down it is one interrupt");
+        c128.set_restore(false);
+        c128.run_frame();
+        c128.run_frame();
+        assert_eq!(c128.ram(0x0401), press);
+    }
+}
+
+#[test]
+fn a_new_machine_after_a_reset_has_the_same_things_plugged_in() {
+    let mut before = machine_with_ports();
+    before.control_ports_mut().attach_mouse_1351(1);
+    before
+        .control_ports_mut()
+        .set_joystick_control(2, "left", true);
+    before.set_restore(true);
+    let mut after = machine_counting_nmis();
+    after.keep_keys(&before);
+    assert_eq!(after.port_state().ports, before.port_state().ports);
+    after.run_frame();
+    after.run_frame();
+    assert_eq!(after.ram(0x0401), 0, "RESTORE held through it does nothing");
+}
