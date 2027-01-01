@@ -36,8 +36,8 @@ emu198x-machine-commodore-c64-pal-breadbin = { path = "../emu198x-machine-commod
 emu198x-machine-commodore-c64-ntsc-breadbin = { path = "../emu198x-machine-commodore-c64-ntsc-breadbin", version = "0.55.8" }
 emu198x-machine-commodore-c64c-pal = { path = "../emu198x-machine-commodore-c64c-pal", version = "0.55.8" }
 emu198x-machine-commodore-c64c-ntsc = { path = "../emu198x-machine-commodore-c64c-ntsc", version = "0.55.8" }
-emu198x-machine-commodore-c128-pal = { path = "../emu198x-machine-commodore-c128-pal", version = "0.55.10" }
-emu198x-machine-commodore-c128-ntsc = { path = "../emu198x-machine-commodore-c128-ntsc", version = "0.55.10" }
+emu198x-machine-commodore-c128-pal = { path = "../emu198x-machine-commodore-c128-pal", version = "0.56.0" }
+emu198x-machine-commodore-c128-ntsc = { path = "../emu198x-machine-commodore-c128-ntsc", version = "0.56.0" }
 
 [dev-dependencies]
 emu198x-test-skip = "0.1"
