@@ -35,21 +35,36 @@ use format198x_commodore_c128_d71::{
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+/// A standard `D71`: 683 sectors of 256 bytes a side.
+const D71_STANDARD_SIZE: usize = 349_696;
+
 const RAM_SIZE: usize = 0x0800;
 const ROM_SIZE: usize = 0x8000;
 const INITIAL_HEAD_POSITION: u8 = 36;
 const IO_TRACE_LIMIT: usize = 2048;
 
-/// Nominal 1571 6502 clock used for first-pass combined C64/drive scheduling.
-pub const DRIVE1571_CPU_HZ: u64 = 1_000_000;
+/// The clock [`Drive1571::cycles`] counts. The 6502 runs at this speed or at
+/// half of it, as VIA1 port A bit 5 says: a 1 MHz cycle takes two clocks.
+pub const DRIVE1571_CPU_HZ: u64 = 2_000_000;
+
+/// VIA1 port A bit 0: low while the head is at track 1.
+const PA_TRACK_0: u8 = 0x01;
+/// VIA1 port A bit 1: the fast serial buffers point outwards.
+const PA_FAST_SERIAL_OUT: u8 = 0x02;
+/// VIA1 port A bit 5: the 6502 and its chips run at 2 MHz.
+const PA_2MHZ: u8 = 0x20;
+/// VIA1 port A bit 7: low while a byte is ready from the head.
+const PA_BYTE_READY: u8 = 0x80;
+/// The half-track the head is over at track 1, as far out as it goes.
+const TRACK_1_HALF_TRACK: u8 = 2;
 
 #[derive(Clone)]
 pub struct Drive1571 {
     /// The shared IEC drive board: 6502 + VIA1 + VIA2 + 2KB RAM + device number
     /// and the byte-identical drive-side IEC/VIA glue (hoisted in #806).
     board: IecDriveBoard,
-    /// The 6526 CIA at $4000 — fast/burst serial in C128 mode. Present so the
-    /// DOS power-on init that pokes it does not hang (idle in C64 mode).
+    /// The 6526 CIA at $4000, whose serial port is on the fast serial bus. A
+    /// C64 leaves that idle.
     cia: Cia6526,
     /// The WD1770 MFM controller at $2000 — C128/CP-M double-density. Present
     /// but idle; C64-mode GCR reads go through the VIA2 path like the 1541.
@@ -101,6 +116,16 @@ pub struct Drive1571Snapshot {
     rotation_accum: u64,
     rotation_ref_phase: u8,
     cycles: u64,
+}
+
+impl Drive1571Snapshot {
+    /// Counts time in 2 MHz clocks, for a snapshot taken when the drive only
+    /// ran at 1 MHz and counted that.
+    #[must_use]
+    pub fn with_2mhz_clocks(mut self) -> Self {
+        self.cycles *= 2;
+        self
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -259,6 +284,7 @@ impl Drive1571 {
         &self.fdc
     }
 
+    /// Clocks of [`DRIVE1571_CPU_HZ`] since the drive was switched on.
     #[must_use]
     pub const fn cycles(&self) -> u64 {
         self.cycles
@@ -365,7 +391,8 @@ impl Drive1571 {
         writable: bool,
     ) -> Result<(), Drive1571MediaError> {
         let directory = parse_directory(bytes)?;
-        self.engine.set_surface(GcrSurface::from_d64(bytes)?);
+        self.engine
+            .set_surface(with_blank_side_1(GcrSurface::from_d64(bytes)?));
         self.disk = Some(Drive1571Disk {
             image_bytes: bytes.to_vec(),
             disk_name: directory.disk_name,
@@ -458,7 +485,8 @@ impl Drive1571 {
         writable: bool,
     ) -> Result<(), Drive1571MediaError> {
         let image = format198x_commodore_c64_g64::parse(bytes)?;
-        self.engine.set_surface(GcrSurface::from_g64(&image));
+        self.engine
+            .set_surface(with_blank_side_1(GcrSurface::from_g64(&image)));
         self.disk = Some(Drive1571Disk {
             image_bytes: bytes.to_vec(),
             disk_name: String::new(),
@@ -478,14 +506,20 @@ impl Drive1571 {
     /// Unwritten tracks round-trip to their original bytes, so decoding the
     /// entire disk is safe; a track that fails to decode keeps its prior bytes.
     /// Returns `None` when no disk is mounted, or for a read-only G64.
+    ///
+    /// A single-sided image becomes a `D71` once the drive has formatted the
+    /// disk's other side, because it has no room for that.
     #[must_use]
     pub fn flush_image(&self) -> Option<Vec<u8>> {
         let disk = self.disk.as_ref()?;
+        if self.side_1_was_formatted(disk) {
+            return Some(self.flush_d71_image(vec![0; D71_STANDARD_SIZE]));
+        }
         match disk.image_format {
             // A G64 has no sector layout to decode back to; re-serialise the live
             // raw GCR surface straight to G64 (only when mounted writable).
             DriveImageFormat::G64 => self.flush_g64_image(disk),
-            DriveImageFormat::D71 => Some(self.flush_d71_image(disk)),
+            DriveImageFormat::D71 => Some(self.flush_d71_image(disk.image_bytes.clone())),
             DriveImageFormat::D64 => Some(self.flush_d64_image(disk)),
         }
     }
@@ -517,9 +551,8 @@ impl Drive1571 {
     /// head position on its own head. A SAVE that stepped to side 1 (VIA1 PA
     /// bit 2) now persists (#781.3). Unwritten tracks round-trip to their
     /// original bytes.
-    fn flush_d71_image(&self, disk: &Drive1571Disk) -> Vec<u8> {
+    fn flush_d71_image(&self, mut image: Vec<u8>) -> Vec<u8> {
         let surface = self.engine.surface();
-        let mut image = disk.image_bytes.clone();
         for logical in 1..=70u8 {
             let (physical, side) = if logical <= 35 {
                 (logical, 0)
@@ -539,6 +572,19 @@ impl Drive1571 {
             }
         }
         image
+    }
+
+    /// Whether the drive has put sectors on side 1 of a disk whose image only
+    /// has side 0.
+    fn side_1_was_formatted(&self, disk: &Drive1571Disk) -> bool {
+        !disk.write_protected
+            && disk.image_format != DriveImageFormat::D71
+            && (1..=35u8).any(|track| {
+                self.engine
+                    .surface()
+                    .track_bytes(track * 2, 1)
+                    .is_some_and(|raw| gcr_read_sector_from_raw_track(raw, 0).is_some())
+            })
     }
 
     /// Re-serialises the live raw-GCR surface of a mounted `G64` back to `G64`
@@ -572,6 +618,9 @@ impl Drive1571 {
             && let Some(image) = self.flush_image()
         {
             disk.image_bytes = image;
+            if self.side_1_was_formatted(&disk) {
+                disk.image_format = DriveImageFormat::D71;
+            }
         }
         Some(disk)
     }
@@ -753,9 +802,44 @@ impl Drive1571 {
         }
     }
 
+    /// Whether VIA1 has the CPU running at 2 MHz. The latch decides, as for
+    /// the side, so a reset leaves it at 1 MHz.
+    #[must_use]
+    pub fn runs_at_2mhz(&self) -> bool {
+        self.board.via1().port_a_output() & PA_2MHZ != 0
+    }
+
+    /// Whether the next clock is the first half of a 1 MHz cycle, which does
+    /// nothing until its second.
+    fn is_half_way(&self) -> bool {
+        !self.runs_at_2mhz() && self.cycles & 1 == 0
+    }
+
+    /// Whether the drive's buffers put its CIA's serial port on the fast serial
+    /// lines, so that any cycle may move them.
+    #[must_use]
+    pub fn fast_serial_out(&self) -> bool {
+        self.board.via1().compose_port_a_read(0) & PA_FAST_SERIAL_OUT != 0
+    }
+
+    /// Drives the fast serial lines from the CIA's CNT and SP.
+    pub fn drive_fast_lines(&self, bus: &mut IecBus) {
+        let out = self.fast_serial_out();
+        bus.write_drive_fast_lines(
+            self.device_number(),
+            !out || self.cia.cnt_line(),
+            !out || self.cia.sp_line(),
+        );
+    }
+
+    /// Advances one CPU cycle at its current speed, without a serial bus.
     pub fn tick(&mut self) -> bool {
+        if self.is_half_way() {
+            self.cycles += 1;
+        }
+        let at_2mhz = self.runs_at_2mhz();
         self.apply_drive_inputs(None);
-        let irq = self.board.via1().irq || self.board.via2().irq;
+        let irq = self.board.via1().irq || self.board.via2().irq || self.cia.irq;
         self.board.cpu_mut().irq = irq;
 
         let addr = self.board.cpu().addr;
@@ -778,33 +862,50 @@ impl Drive1571 {
         self.fdc.tick();
         self.refresh_drive_mechanics();
         self.cycles += 1;
-        self.finish_cycle_rotation();
+        self.finish_cycle_rotation(at_2mhz);
         self.apply_drive_inputs(None);
         completed
     }
 
-    /// Whether the next cycle accesses the VIA on the serial bus.
+    /// Whether the next clock accesses the VIA on the serial bus, or may move
+    /// the fast serial lines.
     #[must_use]
     pub fn at_serial_port(&self) -> bool {
-        (0x1800..=0x18FF).contains(&self.board.cpu().addr)
+        !self.is_half_way()
+            && ((0x1800..=0x18FF).contains(&self.board.cpu().addr) || self.fast_serial_out())
     }
 
-    /// Advances the drive up to `cycles` CPU cycles, stopping short of one
-    /// that accesses the serial port, and returns how many it ran. Nothing
-    /// else may move the bus meanwhile.
+    /// Advances the drive up to `cycles` clocks, stopping short of one that
+    /// accesses the serial port, and returns how many it ran. Nothing else may
+    /// move the bus meanwhile.
     pub fn run_to_serial_port(&mut self, cycles: u64, bus: &mut IecBus) -> u64 {
         for cycle in 0..cycles {
             if self.at_serial_port() {
                 return cycle;
             }
-            self.tick_with_iec_bus(bus);
+            self.clock_with_iec_bus(bus);
         }
         cycles
     }
 
+    /// Advances one CPU cycle at its current speed.
     pub fn tick_with_iec_bus(&mut self, bus: &mut IecBus) -> bool {
+        if self.is_half_way() {
+            self.clock_with_iec_bus(bus);
+        }
+        self.clock_with_iec_bus(bus)
+    }
+
+    /// Advances one clock of [`DRIVE1571_CPU_HZ`]. Returns `true` when it
+    /// finished an instruction.
+    pub fn clock_with_iec_bus(&mut self, bus: &mut IecBus) -> bool {
+        if self.is_half_way() {
+            self.cycles += 1;
+            return false;
+        }
+        let at_2mhz = self.runs_at_2mhz();
         self.apply_drive_inputs(Some(bus));
-        let irq = self.board.via1().irq || self.board.via2().irq;
+        let irq = self.board.via1().irq || self.board.via2().irq || self.cia.irq;
         self.board.cpu_mut().irq = irq;
 
         let addr = self.board.cpu().addr;
@@ -827,8 +928,9 @@ impl Drive1571 {
         self.fdc.tick();
         self.refresh_drive_mechanics();
         self.cycles += 1;
-        self.finish_cycle_rotation();
+        self.finish_cycle_rotation(at_2mhz);
         self.apply_drive_inputs(Some(bus));
+        self.drive_fast_lines(bus);
         completed
     }
 
@@ -911,6 +1013,7 @@ impl Drive1571 {
 
     pub fn sync_iec_bus(&mut self, bus: &mut IecBus) {
         self.apply_drive_inputs(Some(bus));
+        self.drive_fast_lines(bus);
     }
 
     fn apply_drive_inputs(&mut self, bus: Option<&IecBus>) {
@@ -918,6 +1021,24 @@ impl Drive1571 {
         let write_protected = self.selected_disk_write_protected();
         self.board
             .apply_drive_inputs(&self.engine, bus, present, write_protected);
+        self.board.via1_mut().pa_in = self.via1_port_a_input();
+        // The CIA's serial port is on the fast serial lines while the buffers
+        // point inwards, and sees only itself while they point outwards.
+        let listening = !self.fast_serial_out();
+        self.cia.cnt_in = !listening || bus.is_none_or(IecBus::fast_srq_high);
+        self.cia.sp_in = !listening || bus.is_none_or(IecBus::fast_data_high);
+    }
+
+    /// What drives VIA1 port A. The DOS polls it for bytes at 2 MHz.
+    fn via1_port_a_input(&self) -> u8 {
+        let mut value = 0xFF;
+        if self.engine.byte_ready_level() {
+            value &= !PA_BYTE_READY;
+        }
+        if self.engine.head_position() == TRACK_1_HALF_TRACK {
+            value &= !PA_TRACK_0;
+        }
+        value
     }
 
     fn refresh_drive_mechanics(&mut self) {
@@ -998,7 +1119,9 @@ impl Drive1571 {
     }
 
     fn via1_port_a_read(&self) -> u8 {
-        self.board.via1_port_a_read()
+        self.board
+            .via1()
+            .compose_port_a_read(self.via1_port_a_input())
     }
 
     fn via1_port_b_read(&self, bus: Option<&IecBus>) -> u8 {
@@ -1159,12 +1282,20 @@ impl Drive1571 {
         // The 1571 read path pays this bus delay in addition to the normal
         // CPU-cycle rotation budget, not instead of it.
         let ctx = self.rotation_context();
-        self.engine.bus_read_delay(ctx);
+        if self.runs_at_2mhz() {
+            self.engine.bus_read_delay_2mhz(ctx);
+        } else {
+            self.engine.bus_read_delay(ctx);
+        }
     }
 
-    fn finish_cycle_rotation(&mut self) {
+    fn finish_cycle_rotation(&mut self, at_2mhz: bool) {
         let ctx = self.rotation_context();
-        self.engine.finish_cpu_cycle(ctx);
+        if at_2mhz {
+            self.engine.finish_cpu_cycle_2mhz(ctx);
+        } else {
+            self.engine.finish_cpu_cycle(ctx);
+        }
     }
 
     fn selected_internal_drive(&self) -> u8 {
@@ -1184,14 +1315,27 @@ impl Drive1571 {
     }
 }
 
+/// Gives a disk from a single-sided image its other side, with nothing
+/// recorded on it. The drive can then format it, as it does with a real disk.
+fn with_blank_side_1(surface: GcrSurface) -> GcrSurface {
+    let mut side_1 = vec![Vec::new(); TRACK_SLOT_COUNT];
+    for track in 1..=35u8 {
+        let zone = speed_zone_for_track(track);
+        side_1[usize::from(track * 2 - 2)] = vec![0; RAW_TRACK_SIZE_BY_ZONE[usize::from(zone)]];
+    }
+    GcrSurface::double(surface.side_slots(0).to_vec(), side_1)
+}
+
 fn rebuild_surface(
     disk: Option<&Drive1571Disk>,
 ) -> Result<Option<GcrSurface>, Drive1571MediaError> {
     disk.map(|disk| match disk.image_format {
-        DriveImageFormat::D64 => GcrSurface::from_d64(disk.image_bytes()).map_err(Into::into),
+        DriveImageFormat::D64 => GcrSurface::from_d64(disk.image_bytes())
+            .map(with_blank_side_1)
+            .map_err(Into::into),
         DriveImageFormat::D71 => build_track_data_d71(disk.image_bytes()).map_err(Into::into),
         DriveImageFormat::G64 => format198x_commodore_c64_g64::parse(disk.image_bytes())
-            .map(|image| GcrSurface::from_g64(&image))
+            .map(|image| with_blank_side_1(GcrSurface::from_g64(&image)))
             .map_err(Into::into),
     })
     .transpose()
@@ -1331,9 +1475,9 @@ const fn d71_file_type_name(kind: format198x_commodore_c128_d71::D71FileType) ->
 #[cfg(test)]
 mod tests {
     use super::{
-        Drive1571, Drive1571Config, Drive1571InitError, IO_TRACE_LIMIT, RAM_SIZE, ROM_SIZE,
-        TRACK_SLOT_COUNT, build_track_data, build_track_data_d71, d64_file_type_name,
-        gcr_read_sector_from_raw_track,
+        D71_STANDARD_SIZE, Drive1571, Drive1571Config, Drive1571InitError, IO_TRACE_LIMIT,
+        RAM_SIZE, ROM_SIZE, TRACK_SLOT_COUNT, build_track_data, build_track_data_d71,
+        d64_file_type_name, gcr_read_sector_from_raw_track, write_sector_d71,
     };
     use emu198x_common_commodore_drive_gcr::{GcrSurface, MAX_HEAD_POSITION, track_slot_index};
     use emu198x_common_commodore_iec::IecBus;
@@ -1472,7 +1616,7 @@ mod tests {
                 break;
             }
         }
-        machine.cycles() - before
+        (machine.cycles() - before) / 2
     }
 
     fn d64_linear_sector_index(track: u8, sector_num: u8) -> usize {
@@ -1707,18 +1851,160 @@ mod tests {
     }
 
     #[test]
-    fn via1_port_a_reads_high_on_plain_1571() {
+    fn via1_port_a_shows_track_1_and_a_byte_ready() {
         let rom = make_rom(&[(0x8000, &[0xEA])], 0x8000);
         let mut machine = Drive1571::new(Drive1571Config { dos_rom: &rom })
             .expect("1571 scaffold ROM should be valid");
         let bus = IecBus::new();
-        machine.engine.set_head_position(2);
 
-        assert_eq!(
-            machine.peek_with_iec_bus(0x1801, &bus),
-            0xFF,
-            "plain 1571 VIA1 Port A should read high without parallel hardware"
+        assert_eq!(machine.peek_with_iec_bus(0x1801, &bus), 0xFF);
+        machine.engine.set_head_position(2);
+        assert_eq!(machine.peek_with_iec_bus(0x1801, &bus), 0xFE);
+        machine.engine.set_byte_ready_level(true);
+        assert_eq!(machine.peek_with_iec_bus(0x180F, &bus), 0x7E);
+    }
+
+    /// A drive running `code` from $8000.
+    fn running(code: &[u8]) -> Drive1571 {
+        let rom = make_rom(&[(0x8000, code)], 0x8000);
+        let mut machine = Drive1571::new(Drive1571Config { dos_rom: &rom }).expect("a 32 KB ROM");
+        boot(&mut machine);
+        machine
+    }
+
+    #[test]
+    fn port_a_bit_5_doubles_the_clock() {
+        // LDA #$20, STA $1801, then NOPs.
+        let mut machine = running(&[0xA9, 0x20, 0x8D, 0x01, 0x18, 0xEA, 0xEA, 0xEA]);
+        run_one(&mut machine);
+        assert!(!machine.runs_at_2mhz());
+        run_one(&mut machine);
+        assert!(machine.runs_at_2mhz());
+        for _ in 0..2 {
+            let before = machine.cycles();
+            run_one(&mut machine);
+            assert_eq!(machine.cycles() - before, 2, "a NOP's two cycles");
+        }
+    }
+
+    #[test]
+    fn the_disk_turns_as_fast_at_either_speed() {
+        // Lets bytes signal that they are ready ($1C0C), makes the motor and
+        // density pins outputs ($1C02), and turns the motor on ($1C00).
+        let code = [
+            0xA9, 0xEE, 0x8D, 0x0C, 0x1C, 0xA9, 0x6F, 0x8D, 0x02, 0x1C, 0xA9, 0x64, 0x8D, 0x00,
+            0x1C,
+        ];
+        let counts = [0x00, 0x20].map(|port_a| {
+            let mut code = code.to_vec();
+            code.extend([0xA9, port_a, 0x8D, 0x01, 0x18, 0x4C, 0x14, 0x80]);
+            let mut machine = running(&code);
+            machine.load_d64_bytes(&synthetic_d64()).expect("a D64");
+            let mut bus = IecBus::new();
+            for _ in 0..400_000 {
+                machine.clock_with_iec_bus(&mut bus);
+            }
+            assert!(machine.motor_on());
+            machine.byte_ready_event_count()
+        });
+        assert!(counts[0] > 6_000, "{counts:?}");
+        assert!(counts[0].abs_diff(counts[1]) <= 2, "{counts:?}");
+    }
+
+    #[test]
+    fn a_single_sided_image_grows_once_the_other_side_is_formatted() {
+        let d64 = synthetic_d64();
+        let mut drive = running(&[0xEA]);
+        drive.load_d64_bytes_writable(&d64, true).expect("a D64");
+        let side_1 = drive.engine.surface().track_bytes(2, 1).expect("side 1");
+        assert!(side_1.iter().all(|&byte| byte == 0), "nothing recorded");
+        assert_eq!(drive.flush_image().as_deref(), Some(&d64[..]));
+
+        // Formatting lays down a D71's side 1, with a file's sector on track 40.
+        let mut d71 = d64.clone();
+        d71.resize(D71_STANDARD_SIZE, 0);
+        write_sector_d71(&mut d71, 40, 3, &[0x5A; 256]).expect("a sector");
+        let formatted = build_track_data_d71(&d71).expect("GCR");
+        drive.engine.set_surface(formatted);
+        assert_eq!(drive.flush_image().as_deref(), Some(&d71[..]));
+        let restored = Drive1571::from_snapshot(drive.snapshot_state()).expect("restores");
+        assert_eq!(restored.flush_image().as_deref(), Some(&d71[..]));
+    }
+
+    #[test]
+    fn a_snapshot_from_the_1mhz_drive_keeps_its_time() {
+        let mut drive = running(&[0xEA]);
+        run_one(&mut drive);
+        let cycles = drive.cycles();
+        let older = drive.snapshot_state().with_2mhz_clocks();
+        let restored = Drive1571::from_snapshot(older).expect("restores");
+        assert_eq!(restored.cycles(), cycles * 2);
+    }
+
+    /// Clock `byte` in over the fast serial lines, and return CIA's ICR and SDR.
+    fn receive(machine: &mut Drive1571, byte: u8) -> (u8, u8) {
+        let mut bus = IecBus::new();
+        let mut hold = |machine: &mut Drive1571, srq, data| {
+            bus.write_cpu_fast_lines(srq, data);
+            for _ in 0..8 {
+                machine.clock_with_iec_bus(&mut bus);
+            }
+        };
+        for bit in (0..8).rev() {
+            let data = byte >> bit & 1 != 0;
+            hold(machine, false, data);
+            hold(machine, true, data);
+        }
+        (machine.cia.icr_status(), machine.cia.read(0x0C))
+    }
+
+    #[test]
+    fn a_fast_byte_reaches_the_cia_and_interrupts_the_cpu() {
+        // LDA #$88, STA $400D, CLI, then wait. The handler counts at $10.
+        let mut rom = make_rom(
+            &[
+                (
+                    0x8000,
+                    &[0xA9, 0x88, 0x8D, 0x0D, 0x40, 0x58, 0x4C, 0x06, 0x80],
+                ),
+                (0x9000, &[0xAD, 0x0D, 0x40, 0xE6, 0x10, 0x40]),
+            ],
+            0x8000,
         );
+        rom[0x7FFE..].copy_from_slice(&[0x00, 0x90]);
+        let mut machine = Drive1571::new(Drive1571Config { dos_rom: &rom }).expect("a 32 KB ROM");
+        for _ in 0..30 {
+            machine.tick();
+        }
+        assert_eq!(receive(&mut machine, 0xA5).1, 0xA5);
+        for _ in 0..30 {
+            machine.tick();
+        }
+        assert_eq!(machine.peek(0x0010), 1);
+    }
+
+    #[test]
+    fn a_fast_byte_is_sent_only_while_the_buffers_point_outwards() {
+        for out in [false, true] {
+            // Direction, timer A at 4, serial output, one byte.
+            let direction = if out { 0x02 } else { 0x00 };
+            let mut machine = running(&[
+                0xA9, 0x02, 0x8D, 0x03, 0x18, 0xA9, direction, 0x8D, 0x01, 0x18, 0xA9, 0x04, 0x8D,
+                0x04, 0x40, 0xA9, 0x00, 0x8D, 0x05, 0x40, 0xA9, 0x51, 0x8D, 0x0E, 0x40, 0xA9, 0xB2,
+                0x8D, 0x0C, 0x40, 0x4C, 0x1E, 0x80,
+            ]);
+            let mut bus = IecBus::new();
+            let (mut srq, mut edges, mut byte) = (true, 0, 0_u8);
+            for _ in 0..1_000 {
+                machine.clock_with_iec_bus(&mut bus);
+                if bus.fast_srq_high() && !srq {
+                    edges += 1;
+                    byte = byte << 1 | u8::from(bus.fast_data_high());
+                }
+                srq = bus.fast_srq_high();
+            }
+            assert_eq!((edges, byte), if out { (8, 0xB2) } else { (0, 0) });
+        }
     }
 
     #[test]
@@ -2680,7 +2966,7 @@ mod tests {
             }
         }
 
-        assert_eq!(machine.cycles() - cycles_before, 2);
+        assert_eq!(machine.cycles() - cycles_before, 4);
     }
 
     #[test]
@@ -3292,14 +3578,14 @@ mod tests {
                 }
                 let cycles = 1 + random.below(300);
                 for _ in 0..cycles {
-                    stepped.tick_with_iec_bus(&mut stepped_bus);
+                    stepped.clock_with_iec_bus(&mut stepped_bus);
                 }
                 let mut left = cycles;
                 while left != 0 {
                     left -= run.run_to_serial_port(left, &mut run_bus);
                     if left != 0 {
                         assert!(run.at_serial_port());
-                        run.tick_with_iec_bus(&mut run_bus);
+                        run.clock_with_iec_bus(&mut run_bus);
                         left -= 1;
                     }
                 }

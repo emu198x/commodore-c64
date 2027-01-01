@@ -480,10 +480,22 @@ impl GcrRotationEngine {
         self.rotation_ref_phase = 0;
     }
 
+    /// [`Self::finish_cpu_cycle`] for a drive whose CPU is running at 2 MHz,
+    /// where a cycle is half as long.
+    pub fn finish_cpu_cycle_2mhz(&mut self, ctx: RotationContext) {
+        self.advance(ROTATION_REF_CYCLES_PER_CPU_CYCLE / 2, ctx);
+        self.rotation_ref_phase = 0;
+    }
+
     /// The extra rotation the read path pays for the VIA bus-read settling
     /// delay, on top of the per-cycle budget (phase is *not* reset here).
     pub fn bus_read_delay(&mut self, ctx: RotationContext) {
         self.advance(BUS_READ_DELAY_REF_CYCLES, ctx);
+    }
+
+    /// [`Self::bus_read_delay`] at 2 MHz: as far into a cycle half as long.
+    pub fn bus_read_delay_2mhz(&mut self, ctx: RotationContext) {
+        self.advance(BUS_READ_DELAY_REF_CYCLES / 2, ctx);
     }
 
     /// Advances the surface by `ref_cycles` reference sub-cycles. The disk spins
