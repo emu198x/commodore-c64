@@ -47,8 +47,8 @@ use emu198x_common_commodore_c64::KeyboardMatrix;
 use emu198x_common_commodore_c64::pla::{self, Selected};
 use emu198x_common_commodore_c64::prg_loader::{self, RamAccess};
 use emu198x_common_commodore_c64::{
-    C64Timing, CartridgePort, CartridgePortState, ControlPorts, PotConversion,
-    TIMING_NTSC_BREADBIN, TIMING_PAL_BREADBIN,
+    C64Timing, CartridgePort, CartridgePortState, ControlPorts, DmaAccess, ExpansionRam,
+    PotConversion, TIMING_NTSC_BREADBIN, TIMING_PAL_BREADBIN,
 };
 use emu198x_common_commodore_iec::IecBus;
 use emu198x_mos_6502::M6502;
@@ -172,6 +172,10 @@ struct Memory {
     /// [`C128::internal_rom`].
     #[serde(skip)]
     internal_rom: Option<InternalRom>,
+    /// GeoRAM or a REU in the cartridge port. Left out in the same way. See
+    /// [`C128::expansion_ram`].
+    #[serde(skip)]
+    expansion: ExpansionRam,
     /// The tape deck. Left out in the same way. See [`C128::datasette`].
     #[serde(skip)]
     datasette: Datasette,
@@ -369,6 +373,7 @@ impl C128 {
             cartridge: CartridgePort::default(),
             c128_cartridge: None,
             internal_rom: None,
+            expansion: ExpansionRam::default(),
             datasette: Datasette::new(),
             caps_lock: false,
         };
@@ -538,6 +543,19 @@ impl C128 {
         self.memory.internal_rom = rom;
     }
 
+    /// The expansion RAM in the cartridge port, if any. A serialised machine does
+    /// not include this, so a save has to carry it as well.
+    #[must_use]
+    pub const fn expansion_ram(&self) -> &ExpansionRam {
+        &self.memory.expansion
+    }
+
+    /// The expansion RAM in the cartridge port, to plug a unit in or put back a
+    /// saved one.
+    pub const fn expansion_ram_mut(&mut self) -> &mut ExpansionRam {
+        &mut self.memory.expansion
+    }
+
     /// Press the cartridge's button. Returns `false` when it has none.
     pub fn press_freeze(&mut self) -> bool {
         match &mut self.memory.c128_cartridge {
@@ -636,18 +654,19 @@ impl C128 {
 
     /// Run until the 8502 has finished one whole instruction, and return the
     /// phi2 cycles that took. While the Z80 has the bus the 8502 does not
-    /// move, so the step gives up after 1024 cycles rather than wait.
+    /// move, so the step gives up after 1024 cycles rather than wait, not
+    /// counting those in which a REU transfer holds it.
     ///
     /// At 2 MHz an instruction can end half-way through a cycle. The step stops
     /// there, and the next [`Self::tick`] runs the other half.
     pub fn step_instruction(&mut self) -> u64 {
         let start = self.phi2_cycles;
-        let cap = start + 1024;
-        while self.cpu.instruction_complete() && self.phi2_cycles < cap {
-            self.half_tick();
-        }
-        while !self.cpu.instruction_complete() && self.phi2_cycles < cap {
-            self.half_tick();
+        let mut cap = start + 1024;
+        for boundary in [true, false] {
+            while self.cpu.instruction_complete() == boundary && self.phi2_cycles < cap {
+                cap += u64::from(self.memory.expansion.dma_active());
+                self.half_tick();
+            }
         }
         self.phi2_cycles - start
     }
@@ -925,6 +944,7 @@ impl C128 {
         if self.first_half.is_some()
             || !self.vic.fast_mode()
             || !self.mmu.cpu_8502()
+            || self.memory.expansion.dma_active()
             || REFRESH_CYCLES.contains(&self.vic.raster_cycle())
         {
             return;
@@ -968,10 +988,12 @@ impl C128 {
         let first_half = self.first_half.take();
         self.memory.vic_ram_bank = self.mmu.vic_bank();
         let phi2_bus = VicPhi2Bus {
-            cpu_data: if self.cpu.rw {
-                self.peek(self.cpu.addr)
-            } else {
-                self.cpu.data
+            cpu_data: match self.memory.expansion.next_dma_access() {
+                Some(DmaAccess::Read(addr)) => self.dma_peek(addr),
+                Some(DmaAccess::Write(_, value)) => value,
+                Some(DmaAccess::None) => 0xFF,
+                None if self.cpu.rw => self.peek(self.cpu.addr),
+                None => self.cpu.data,
             },
         };
         if fast && !REFRESH_CYCLES.contains(&self.vic.raster_cycle()) {
@@ -998,7 +1020,16 @@ impl C128 {
         if self.restore_nmi != self.restore_key && self.vic.raster_line() == RESTORE_LINE {
             self.restore_nmi = self.restore_key;
         }
-        let irq = self.vic.irq || self.cia1.irq;
+        if fast {
+            self.memory.expansion.ba_is_high();
+        } else {
+            self.memory.expansion.watch_ba(&self.vic);
+        }
+        let irq = self.vic.irq || self.cia1.irq || self.memory.expansion.irq();
+        let dma = self.memory.expansion.dma_active();
+        if dma {
+            self.tick_dma(!fast && self.vic.aec_is_low());
+        }
         if self.mmu.cpu_8502() {
             self.cpu.irq = irq;
             self.cpu.nmi = self.cia2.irq
@@ -1009,18 +1040,22 @@ impl C128 {
                     .c128_cartridge
                     .as_ref()
                     .is_some_and(C128Cartridge::nmi);
-            self.cpu.rdy = fast || !self.vic.ba_low || !self.cpu.rw;
+            self.cpu.rdy = !(dma || self.vic.ba_low && !fast) || !self.cpu.rw;
             if self.cpu.rdy {
-                self.access_8502();
+                // A transfer takes the 8502 off the bus at once, but it stops
+                // only at a read. A write it still has to make goes nowhere.
+                if !dma {
+                    self.access_8502();
+                }
                 self.cpu.tick();
             }
-        } else if !self.vic.ba_low {
+        } else if !dma && !self.vic.ba_low {
             // The VIC's DMA stops the Z80's clock as well as the 8502's.
             self.z80.irq = irq;
             for _ in 0..Z80_HALF_CYCLES_PER_PHI2 {
                 self.z80.tick();
                 self.z80_bus();
-                if self.mmu.cpu_8502() {
+                if self.mmu.cpu_8502() || self.memory.expansion.dma_active() {
                     break;
                 }
             }
@@ -1064,6 +1099,8 @@ impl C128 {
         !self.mmu.cpu_8502()
             || self.vic.fast_mode()
             || (0xDD00..=0xDDFF).contains(&self.cpu.addr)
+            // A REU transfer can reach the chips as the CPU can.
+            || self.memory.expansion.dma_active()
             || self.needs_fast_serial_lines()
             || (self.vic.raster_line() + 1 == self.vic.model().lines_per_frame()
                 && self.vic.raster_cycle() + 1 == self.vic.model().cycles_per_line())
@@ -1137,6 +1174,9 @@ impl C128 {
                     Target::MmuMirror(index) => self.mmu.write_mirror(index, value),
                     Target::ColourRam(offset) => self.write_colour(offset, value),
                     target => self.write_ram_under(target, addr, value),
+                }
+                if addr == 0xFF00 {
+                    self.memory.expansion.ff00_write();
                 }
             }
             // The Z80 reaches the chips with IN and OUT at $D000-$DFFF.
@@ -1215,6 +1255,63 @@ impl C128 {
                 self.write_ram_under(target, addr, value);
             }
         }
+        if addr == 0xFF00 {
+            self.memory.expansion.ff00_write();
+        }
+    }
+
+    /// Run a cycle of the REU transfer that is holding the CPU. `aec_low` is
+    /// whether the VIC has taken the bus.
+    fn tick_dma(&mut self, aec_low: bool) {
+        let Some(access) = self.memory.expansion.begin_dma_cycle(aec_low) else {
+            return;
+        };
+        let data = match access {
+            DmaAccess::None => 0xFF,
+            DmaAccess::Read(addr) => match self.target_dma(addr) {
+                Target::Io => self.io_read(addr),
+                target => self.read_target(target),
+            },
+            DmaAccess::Write(addr, value) => {
+                match self.target_dma(addr) {
+                    Target::Io => self.io_write(addr, value),
+                    _ => {
+                        let address = self.mmu.dma_ram_address(addr);
+                        self.memory.ram[address as usize] = value;
+                    }
+                }
+                value
+            }
+        };
+        self.memory.expansion.finish_dma_access(data);
+    }
+
+    /// What a REU transfer would read at `addr`, without side effects.
+    fn dma_peek(&self, addr: u16) -> u8 {
+        match self.target_dma(addr) {
+            Target::Io => self.io_peek(addr),
+            target => self.read_target(target),
+        }
+    }
+
+    /// Where an access from the expansion port lands. Addresses 0 and 1 are
+    /// RAM: the port is inside the 8502.
+    fn target_dma(&self, addr: u16) -> Target {
+        let ram = Target::Ram(self.mmu.dma_ram_address(addr));
+        if addr < 2 {
+            return ram;
+        }
+        if !self.memory.c64_mode.active() {
+            return match (self.mmu.target_dma(addr), addr >> 8) {
+                // The MMU's registers don't answer, so nothing does.
+                (Target::Io, 0xD5) => Target::OpenBus,
+                (target, _) => target,
+            };
+        }
+        match self.target_8502(addr) {
+            Target::Ram(_) => ram,
+            target => target,
+        }
     }
 
     /// Read whatever `target` names. I/O goes through [`Self::io_read`].
@@ -1251,6 +1348,7 @@ impl C128 {
                 .internal_rom
                 .as_ref()
                 .map_or_else(|| self.vic.phi1_data(), |rom| rom.read(addr)),
+            Target::OpenBus => self.vic.phi1_data(),
             Target::Io => 0xFF,
         }
     }
@@ -1301,6 +1399,11 @@ impl C128 {
         {
             return byte;
         }
+        if addr >= 0xDE00
+            && let Some(byte) = self.memory.expansion.io_read(addr)
+        {
+            return byte;
+        }
         match addr {
             _ if self.c64_mode_open_bus(addr) => self.vic.phi1_data(),
             0xD000..=0xD3FF => self.vic.read((addr & 0x3F) as u8),
@@ -1337,6 +1440,11 @@ impl C128 {
         {
             return byte;
         }
+        if addr >= 0xDE00
+            && let Some(byte) = self.memory.expansion.io_peek(addr)
+        {
+            return byte;
+        }
         match addr {
             _ if self.c64_mode_open_bus(addr) => self.vic.phi1_data(),
             0xD000..=0xD3FF => self.vic.peek((addr & 0x3F) as u8),
@@ -1359,7 +1467,11 @@ impl C128 {
             cartridge.io_write(addr, value);
         }
         match addr {
-            0xDE00..=0xDFFF => self.memory.cartridge.io_write(addr, value),
+            0xDE00..=0xDFFF => {
+                if self.memory.cartridge.owns_io() || !self.memory.expansion.io_write(addr, value) {
+                    self.memory.cartridge.io_write(addr, value);
+                }
+            }
             _ if self.c64_mode_open_bus(addr) => {}
             0xD000..=0xD3FF => self.vic.write((addr & 0x3F) as u8, value),
             0xD400..=0xD4FF => self.sid.write((addr & 0x1F) as u8, value),

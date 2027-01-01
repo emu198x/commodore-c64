@@ -107,6 +107,14 @@ impl<B: Board> C128Core<B> {
     pub fn set_first_half(&mut self, byte: Option<u8>) {
         self.inner.set_first_half(byte)
     }
+    /// Forward the `C128::expansion_ram` operation.
+    pub fn expansion_ram(&self) -> &ExpansionRam {
+        self.inner.expansion_ram()
+    }
+    /// Forward the `C128::expansion_ram_mut` operation.
+    pub fn expansion_ram_mut(&mut self) -> &mut ExpansionRam {
+        self.inner.expansion_ram_mut()
+    }
     /// Forward the `C128::datasette` operation.
     pub fn datasette(&self) -> &Datasette {
         self.inner.datasette()
