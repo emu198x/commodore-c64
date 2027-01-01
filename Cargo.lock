@@ -428,9 +428,9 @@ dependencies = [
 
 [[package]]
 name = "emu198x-mos-cia-6526"
-version = "0.1.1"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3b0fc4c75c362874be70af6ccad0eeab23be2a6ed487d09b4d361a316ac3bf56"
+checksum = "9ed8d35bd5d40243e83a166da14565a428e45f18bfc516a9f446e784cd766245"
 dependencies = [
  "serde",
 ]
@@ -446,9 +446,9 @@ dependencies = [
 
 [[package]]
 name = "emu198x-mos-via-6522"
-version = "0.1.1"
+version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "804580dd22cdba0b157f13eba56999854883737067751dcdd169f9557a950e4b"
+checksum = "db260e4e3787872cf877d54d8218afca9786408d3bb6f0a1e41145ae605dc695"
 dependencies = [
  "serde",
 ]
@@ -643,9 +643,9 @@ checksum = "812062e2c8ead67c024690d44b15760a02379227514ee8b7d35eb3129a5c3e8d"
 
 [[package]]
 name = "format198x-commodore-c64-tap"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "374b1b2ffa0db7c2e5d770ed83326d894441a87c3cc45138eb82884f726b8a7c"
+checksum = "58ef631811ebde667922409fb81adf5d29aee89e8cb7a8ab4a55288c6f99f7ec"
 
 [[package]]
 name = "futures-core"
