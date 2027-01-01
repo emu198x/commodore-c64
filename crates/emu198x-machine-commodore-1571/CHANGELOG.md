@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.55.5](https://github.com/emu198x/commodore-c64/compare/emu198x-machine-commodore-1571-v0.55.4...emu198x-machine-commodore-1571-v0.55.5) - 2027-01-01
+
+### Added
+
+- *(drives)* talk fast serial, and run a 1571 at 2 MHz
+
 ## [0.55.4](https://github.com/emu198x/commodore-c64/compare/emu198x-machine-commodore-1571-v0.55.3...emu198x-machine-commodore-1571-v0.55.4) - 2026-12-30
 
 ### Fixed

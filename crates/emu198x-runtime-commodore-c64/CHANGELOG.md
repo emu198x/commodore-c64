@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.60.5](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.60.4...emu198x-runtime-commodore-c64-v0.60.5) - 2027-01-01
+
+### Added
+
+- *(runtime)* load several times faster from a 1571 or 1581 on a C128
+
 ## [0.60.4](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.60.3...emu198x-runtime-commodore-c64-v0.60.4) - 2027-01-01
 
 ### Added
