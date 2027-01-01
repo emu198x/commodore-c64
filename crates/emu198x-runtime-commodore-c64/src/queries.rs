@@ -8,9 +8,7 @@
 use emu198x_shell::{QueryError, QueryResult, SessionQueryProvider};
 use serde_json::json;
 
-use crate::runtime::{
-    C64FamilyRuntime, C64Runtime, SCREEN_RAM_BASE, SCREEN_TEXT_HEIGHT, SCREEN_TEXT_WIDTH,
-};
+use crate::runtime::{C64FamilyRuntime, C64Runtime, SCREEN_TEXT_HEIGHT, SCREEN_TEXT_WIDTH};
 use crate::variants::C64FamilyMachine;
 use emu198x_common_commodore_c64::machine::SuperCpu;
 use emu198x_esp_at_modem::EspAtTcpBridge;
@@ -618,14 +616,13 @@ pub(crate) fn c64_boot_status<M: C64FamilyMachine>(machine: &M) -> C64BootStatus
     }
 }
 
-/// Read the 25×40 character matrix at $0400 and decode it to text.
+/// Read the 25×40 character matrix and decode it to text.
 pub(crate) fn decode_screen_text_lines<M: C64FamilyMachine>(machine: &M) -> Vec<String> {
     let mut lines = Vec::with_capacity(SCREEN_TEXT_HEIGHT);
     for row in 0..SCREEN_TEXT_HEIGHT {
         let mut line = String::with_capacity(SCREEN_TEXT_WIDTH);
         for col in 0..SCREEN_TEXT_WIDTH {
-            let address = SCREEN_RAM_BASE + (row * SCREEN_TEXT_WIDTH + col) as u16;
-            let code = machine.ram_read(address);
+            let code = machine.screen_code((row * SCREEN_TEXT_WIDTH + col) as u16);
             line.push(decode_screen_code(code));
         }
         lines.push(line);

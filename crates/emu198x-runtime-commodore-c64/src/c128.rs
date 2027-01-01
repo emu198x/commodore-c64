@@ -250,6 +250,10 @@ impl C64FamilyMachine for C128 {
         self.ram(u32::from(addr))
     }
 
+    fn screen_code(&self, offset: u16) -> u8 {
+        Self::screen_code(self, offset)
+    }
+
     fn load_prg(&mut self, data: &[u8]) -> Result<u16, String> {
         Self::load_prg(self, data)
     }

@@ -148,8 +148,13 @@ pub trait C64FamilyMachine: Sized + 'static {
     fn take_audio_buffer(&mut self) -> Vec<f32>;
     /// The audio sample rate, in Hz.
     fn audio_sample_rate(&self) -> u32;
-    /// A byte of bank 0 RAM, where both machines keep the 40-column screen.
+    /// A byte of bank 0 RAM, where both machines' BASIC keeps the 40-column
+    /// screen.
     fn ram_read(&self, addr: u16) -> u8;
+    /// The screen code `offset` characters into the 40-column screen.
+    fn screen_code(&self, offset: u16) -> u8 {
+        self.ram_read(crate::runtime::SCREEN_RAM_BASE + offset)
+    }
     /// Load a PRG into RAM, returning its load address.
     ///
     /// # Errors
