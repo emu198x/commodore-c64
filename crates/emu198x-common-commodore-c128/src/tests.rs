@@ -834,6 +834,33 @@ fn a_step_runs_through_a_transfer() {
     assert_eq!(c128.cpu().regs.pc, 0xE006);
 }
 
+/// VICE bug 1531's readings are of `$D718`, `$DE18` and `$DF18`.
+#[test]
+fn an_unclaimed_io_page_reads_the_phi1_byte_in_either_mode() {
+    for mut c128 in [running(&[0x4C, 0x05, 0xE0]), c64_mode_machine()] {
+        set_port(&mut c128, 0x37);
+        // Sprite pointers, which the VIC fetches on every line.
+        for addr in 0x03F8..0x0400 {
+            c128.ram_write(addr, addr as u8);
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..63 {
+            c128.tick();
+            let phi1 = c128.vic.phi1_data();
+            seen.insert(phi1);
+            for addr in [0xD718, 0xDE18, 0xDF18] {
+                assert_eq!(c128.read_8502(addr), phi1, "${addr:04X}");
+                assert_eq!(c128.peek(addr), phi1, "${addr:04X}");
+                // The Z80's IN takes the same path.
+                assert_eq!(c128.io_read(addr), phi1, "${addr:04X}");
+            }
+        }
+        assert!(seen.len() > 4, "{seen:?}");
+        c128.expansion_ram_mut().attach_reu(128);
+        assert_eq!(c128.peek(0xDF00) & 0xE0, 0, "a REU answers for itself");
+    }
+}
+
 #[test]
 fn georam_shows_a_page_of_itself_in_either_mode() {
     for mut c128 in [running(&[0x4C, 0x05, 0xE0]), c64_mode_machine()] {
