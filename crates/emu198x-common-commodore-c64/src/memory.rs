@@ -1,5 +1,6 @@
 //! C64 memory subsystem with 6510-controlled banking.
 
+use crate::cartridge_port::{CartridgePort, CartridgePortState, CartridgeSnapshot};
 use crate::easyflash::EasyFlash;
 use crate::freeze_cart::FreezeCart;
 use crate::pla::{self, Selected};
@@ -47,54 +48,6 @@ pub enum MemoryInitError {
     },
 }
 
-/// One 8K cartridge bank: ROML (the `$8000-$9FFF` image) and, for 16K/Ultimax
-/// banks, ROMH (`$A000-$BFFF` for 16K, `$E000-$FFFF` for Ultimax).
-#[derive(Clone)]
-pub(crate) struct CartBankPair {
-    pub(crate) roml: Option<Box<[u8; 0x2000]>>,
-    pub(crate) romh: Option<Box<[u8; 0x2000]>>,
-}
-
-/// Bank-switching scheme a cartridge drives through its `$DE00` I/O register.
-///
-/// Plain 8K/16K/Ultimax carts are [`CartBanking::None`]. The simple banked
-/// schemes select one of several 8K ROML banks by writing the `$DE00` register.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) enum CartBanking {
-    /// No banking — a single fixed bank (plain 8K/16K/Ultimax).
-    #[default]
-    None,
-    /// Ocean type 5: `bank = value & 0x3F`, always enabled.
-    Ocean,
-    /// Magic Desk type 19: `bank = value & 0x3F`; bit 7 set disables the cart
-    /// (EXROM floats high, so the `$8000` window shows RAM).
-    MagicDesk,
-}
-
-#[derive(Clone)]
-struct Cartridge {
-    exrom: bool,
-    game: bool,
-    banking: CartBanking,
-    banks: Vec<CartBankPair>,
-    current_bank: usize,
-    /// Whether the cartridge currently maps ROM (Magic Desk can disable itself).
-    enabled: bool,
-}
-
-impl Cartridge {
-    /// Ultimax mode: EXROM high (not asserted), GAME low (asserted) — ROMH sits
-    /// at `$E000` and the KERNAL/BASIC ROMs are hidden.
-    const fn ultimax(&self) -> bool {
-        !self.exrom && self.game
-    }
-
-    /// The currently selected bank, if in range.
-    fn active_bank(&self) -> Option<&CartBankPair> {
-        self.banks.get(self.current_bank)
-    }
-}
-
 /// A GeoRAM-style paged RAM expansion. The CPU sees a 256-byte window at
 /// `$DE00-$DEFF` into a much larger backing store, positioned by a block
 /// register (`$DFFF`, 16 KiB granularity) and a page register (`$DFFE`,
@@ -138,39 +91,9 @@ pub struct C64Memory {
     colour_ram: [u8; COLOUR_RAM_SIZE],
     port_ddr: u8,
     port_data: u8,
-    cartridge: Option<Cartridge>,
-    easyflash: Option<EasyFlash>,
-    freeze_cart: Option<FreezeCart>,
+    pub(crate) cartridge: CartridgePort,
     georam: Option<GeoRam>,
     reu: Option<Reu>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub(crate) struct CartBankSnapshot {
-    roml: Option<Vec<u8>>,
-    romh: Option<Vec<u8>>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub(crate) struct CartridgeSnapshot {
-    exrom: bool,
-    game: bool,
-    // Bank 0's images, kept as bare fields so pre-banking snapshots still load.
-    roml: Option<Vec<u8>>,
-    romh: Option<Vec<u8>>,
-    #[serde(default)]
-    banking: CartBanking,
-    #[serde(default)]
-    current_bank: u32,
-    #[serde(default = "default_true")]
-    enabled: bool,
-    /// Banks 1.. (bank 0 lives in `roml`/`romh`).
-    #[serde(default)]
-    extra_banks: Vec<CartBankSnapshot>,
-}
-
-const fn default_true() -> bool {
-    true
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -224,197 +147,28 @@ impl C64Memory {
             colour_ram: [0; COLOUR_RAM_SIZE],
             port_ddr: 0x2F,
             port_data: 0x37,
-            cartridge: None,
-            easyflash: None,
-            freeze_cart: None,
+            cartridge: CartridgePort::default(),
             georam: None,
             reu: None,
         })
     }
 
-    /// Inserts a cartridge, taking its ROML (`$8000`) and ROMH (`$A000`/`$E000`)
-    /// 8K images and its `EXROM`/`GAME` line state (both "asserted = low").
-    pub(crate) fn insert_cartridge(
-        &mut self,
-        exrom: bool,
-        game: bool,
-        roml: Option<Box<[u8; 0x2000]>>,
-        romh: Option<Box<[u8; 0x2000]>>,
-    ) {
-        self.cartridge = Some(Cartridge {
-            exrom,
-            game,
-            banking: CartBanking::None,
-            banks: vec![CartBankPair { roml, romh }],
-            current_bank: 0,
-            enabled: true,
-        });
-    }
-
-    /// Inserts a simple bank-switched cartridge: several 8K banks selected by a
-    /// `$DE00` register. `banks[0]` is the power-on bank.
-    pub(crate) fn insert_banked_cartridge(
-        &mut self,
-        exrom: bool,
-        game: bool,
-        banking: CartBanking,
-        banks: Vec<CartBankPair>,
-    ) {
-        self.cartridge = Some(Cartridge {
-            exrom,
-            game,
-            banking,
-            banks,
-            current_bank: 0,
-            enabled: true,
-        });
-    }
-
-    /// Removes any inserted cartridge.
-    pub(crate) fn remove_cartridge(&mut self) {
-        self.cartridge = None;
-        self.easyflash = None;
-        self.freeze_cart = None;
-    }
-
-    /// Inserts an EasyFlash cartridge from its two 512 KiB chip images.
-    /// Replaces any other cartridge.
-    pub(crate) fn insert_easyflash(&mut self, low: Vec<u8>, high: Vec<u8>) {
-        self.cartridge = None;
-        self.freeze_cart = None;
-        self.easyflash = Some(EasyFlash::new(low, high));
-    }
-
-    /// Inserts a freeze-button cartridge (Action Replay / Final Cartridge III),
-    /// replacing any other cartridge.
-    pub(crate) fn insert_freeze_cart(&mut self, cart: FreezeCart) {
-        self.cartridge = None;
-        self.easyflash = None;
-        self.freeze_cart = Some(cart);
-    }
-
-    /// Presses the freeze button on an inserted freeze cartridge. Returns
-    /// `false` when no freeze cartridge is present.
-    pub(crate) fn freeze_cart_button(&mut self) -> bool {
-        match self.freeze_cart.as_mut() {
-            Some(cart) => {
-                cart.freeze();
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// Whether an inserted freeze cartridge is currently asserting `/NMI`.
-    #[must_use]
-    pub(crate) fn freeze_cart_nmi(&self) -> bool {
-        self.freeze_cart
-            .as_ref()
-            .is_some_and(FreezeCart::nmi_asserted)
-    }
-
     /// Freeze-cartridge `(register, bank)` pair, for debug surfaces.
     #[must_use]
     pub fn freeze_cart_registers(&self) -> Option<(u8, u8)> {
-        self.freeze_cart.as_ref().map(FreezeCart::registers)
-    }
-
-    /// Freeze-cartridge read for the `$DE00-$DFFF` expansion I/O windows, when
-    /// one is inserted.
-    pub(crate) fn freeze_cart_io_read(&self, addr: u16) -> Option<u8> {
-        let cart = self.freeze_cart.as_ref()?;
-        match addr {
-            0xDE00..=0xDEFF => Some(cart.io1_read(addr)),
-            0xDF00..=0xDFFF => Some(cart.io2_read(addr)),
-            _ => None,
-        }
-    }
-
-    /// Routes a ROM-window write to a freeze cartridge (Action Replay maps RAM
-    /// at ROML). Returns `true` when the cartridge claimed the window (the
-    /// write still falls through to RAM, as for any ROM window).
-    pub(crate) fn freeze_cart_rom_write(&mut self, addr: u16, value: u8) -> bool {
-        let (loram, hiram) = (self.loram(), self.hiram());
-        let Some(cart) = self.freeze_cart.as_mut() else {
-            return false;
-        };
-        let (exrom, game) = cart.lines();
-        let ultimax = game && !exrom;
-        match addr {
-            0x8000..=0x9FFF if ultimax || (exrom && loram && hiram) => {
-                cart.roml_store(addr, value);
-                true
-            }
-            _ => false,
-        }
+        self.cartridge.freeze_cart_registers()
     }
 
     /// EasyFlash `(bank, control)` registers, for debug surfaces.
     #[must_use]
     pub fn easyflash_registers(&self) -> Option<(u8, u8)> {
-        self.easyflash.as_ref().map(|ef| ef.registers())
+        self.cartridge.easyflash_registers()
     }
 
-    /// EasyFlash `$DF00-$DFFF` cartridge RAM byte, when mapped.
-    pub(crate) fn easyflash_io2_read(&self, addr: u16) -> Option<u8> {
-        let ef = self.easyflash.as_ref()?;
-        (0xDF00..=0xDFFF).contains(&addr).then(|| ef.io2_read(addr))
-    }
-
-    /// Routes a ROM-window write to the EasyFlash chips' command state
-    /// machines. Returns `true` when EasyFlash had the window mapped (the
-    /// write still falls through to RAM — the bus drives both).
-    pub(crate) fn easyflash_rom_write(&mut self, addr: u16, value: u8) -> bool {
-        let (loram, hiram) = (self.loram(), self.hiram());
-        let Some(ef) = self.easyflash.as_mut() else {
-            return false;
-        };
-        let (exrom, game) = ef.lines();
-        let ultimax = game && !exrom;
-        match addr {
-            0x8000..=0x9FFF if ultimax || (exrom && loram && hiram) => {
-                ef.roml_store(addr, value);
-                true
-            }
-            0xA000..=0xBFFF if exrom && game && !ultimax && hiram => {
-                ef.romh_store(addr, value);
-                true
-            }
-            0xE000..=0xFFFF if ultimax => {
-                ef.romh_store(addr, value);
-                true
-            }
-            _ => false,
-        }
-    }
-
-    /// One phi2 cycle for the EasyFlash erase state machines.
-    pub(crate) fn tick_easyflash(&mut self) {
-        if let Some(ef) = self.easyflash.as_mut() {
-            ef.tick();
-        }
-    }
-
-    /// Applies a write to the cartridge I/O-1 area (`$DE00-$DEFF`), driving the
-    /// bank register of a simple bank-switched cartridge. A no-op for unbanked
-    /// carts and when no cartridge is inserted.
-    pub(crate) fn cartridge_io_write(&mut self, addr: u16, value: u8) {
-        if !(0xDE00..=0xDEFF).contains(&addr) {
-            return;
-        }
-        let Some(cart) = self.cartridge.as_mut() else {
-            return;
-        };
-        match cart.banking {
-            CartBanking::None => {}
-            CartBanking::Ocean => {
-                cart.current_bank = usize::from(value & 0x3F);
-            }
-            CartBanking::MagicDesk => {
-                cart.enabled = value & 0x80 == 0;
-                cart.current_bank = usize::from(value & 0x3F);
-            }
-        }
+    /// Gives the cartridge a CPU write, for its flash chips or RAM. The RAM
+    /// underneath takes the byte too.
+    pub(crate) fn cartridge_rom_write(&mut self, addr: u16, value: u8) {
+        self.cartridge.rom_write(addr, self.effective_port(), value);
     }
 
     /// Attaches a GeoRAM RAM expansion of `size_kb` KiB (rounded up to at least
@@ -479,27 +233,15 @@ impl C64Memory {
     /// owns both windows when inserted; otherwise the REU register block
     /// (`$DF00-$DF0A`) wins, then GeoRAM, then a bank-switched cartridge.
     pub(crate) fn expansion_io_write(&mut self, addr: u16, value: u8) {
-        if let Some(cart) = self.freeze_cart.as_mut() {
-            match addr {
-                0xDE00..=0xDEFF => cart.io1_write(value),
-                0xDF00..=0xDFFF => cart.io2_write(addr, value),
-                _ => {}
-            }
-            return;
-        }
-        if let Some(ef) = self.easyflash.as_mut() {
-            match addr {
-                0xDE00..=0xDEFF => ef.io1_write(addr, value),
-                0xDF00..=0xDFFF => ef.io2_write(addr, value),
-                _ => {}
-            }
+        if self.cartridge.owns_io() {
+            self.cartridge.io_write(addr, value);
             return;
         }
         if self.reu.as_mut().is_some_and(|reu| reu.write(addr, value)) {
             return;
         }
         if !self.georam_write(addr, value) {
-            self.cartridge_io_write(addr, value);
+            self.cartridge.io_write(addr, value);
         }
     }
 
@@ -528,82 +270,6 @@ impl C64Memory {
     /// The attached REU, mutably.
     pub(crate) fn reu_mut(&mut self) -> Option<&mut Reu> {
         self.reu.as_mut()
-    }
-
-    /// Cartridge ROM byte visible at `addr`, if a cartridge maps it under the
-    /// current banking, else `None`.
-    fn cartridge_read(&self, addr: u16) -> Option<u8> {
-        if let Some(cart) = self.freeze_cart.as_ref() {
-            let (exrom, game) = cart.lines();
-            let ultimax = game && !exrom;
-            return match addr {
-                0x8000..=0x9FFF if ultimax || (exrom && self.loram() && self.hiram()) => {
-                    Some(cart.roml_read(addr))
-                }
-                // 16K config: ROMH at $A000 maps on HIRAM alone.
-                0xA000..=0xBFFF if exrom && game && !ultimax && self.hiram() => {
-                    Some(cart.romh_read(addr))
-                }
-                0xE000..=0xFFFF if ultimax => Some(cart.romh_read(addr)),
-                _ => None,
-            };
-        }
-        if let Some(ef) = self.easyflash.as_ref() {
-            let (exrom, game) = ef.lines();
-            let ultimax = game && !exrom;
-            return match addr {
-                0x8000..=0x9FFF if ultimax || (exrom && self.loram() && self.hiram()) => {
-                    Some(ef.roml_read(addr))
-                }
-                // 16K config: the PLA maps ROMH at $A000 on HIRAM alone
-                // (LORAM only gates ROML), replacing BASIC.
-                0xA000..=0xBFFF if exrom && game && !ultimax && self.hiram() => {
-                    Some(ef.romh_read(addr))
-                }
-                0xE000..=0xFFFF if ultimax => Some(ef.romh_read(addr)),
-                _ => None,
-            };
-        }
-        let cart = self.cartridge.as_ref()?;
-        if !cart.enabled {
-            return None;
-        }
-        let bank = cart.active_bank()?;
-        match addr {
-            0x8000..=0x9FFF => {
-                let roml = bank.roml.as_ref()?;
-                // ROML is unconditionally visible in Ultimax; otherwise it needs
-                // LORAM + HIRAM (the standard 8K/16K cartridge window).
-                (cart.ultimax() || (self.loram() && self.hiram()))
-                    .then(|| roml[usize::from(addr - 0x8000)])
-            }
-            0xA000..=0xBFFF => {
-                // 16K carts (not Ultimax) place ROMH here, replacing BASIC.
-                // The PLA maps it on HIRAM alone — LORAM only gates ROML
-                // (Prince of Persia EF's launcher runs with $01=$36).
-                let romh = bank.romh.as_ref()?;
-                (!cart.ultimax() && self.hiram()).then(|| romh[usize::from(addr - 0xA000)])
-            }
-            0xE000..=0xFFFF => {
-                // Ultimax carts place ROMH here, replacing the KERNAL.
-                let romh = bank.romh.as_ref()?;
-                cart.ultimax().then(|| romh[usize::from(addr - 0xE000)])
-            }
-            _ => None,
-        }
-    }
-
-    fn cart_ultimax(&self) -> bool {
-        if let Some(cart) = &self.freeze_cart {
-            return cart.ultimax();
-        }
-        if let Some(ef) = &self.easyflash {
-            return ef.ultimax();
-        }
-        match &self.cartridge {
-            Some(cart) => cart.ultimax(),
-            None => false,
-        }
     }
 
     /// Rebuilds one memory subsystem from a previously captured snapshot.
@@ -638,37 +304,11 @@ impl C64Memory {
         memory.colour_ram.copy_from_slice(&snapshot.colour_ram);
         memory.port_ddr = snapshot.port_ddr;
         memory.port_data = snapshot.port_data;
-        if let Some(cart) = snapshot.cartridge {
-            let bank = |image: Option<Vec<u8>>| -> Result<Option<Box<[u8; 0x2000]>>, String> {
-                image
-                    .map(|bytes| {
-                        boxed_array_from_slice::<0x2000>("cartridge bank", &bytes)
-                            .map_err(|reason| reason.to_string())
-                    })
-                    .transpose()
-            };
-            let mut banks = vec![CartBankPair {
-                roml: bank(cart.roml)?,
-                romh: bank(cart.romh)?,
-            }];
-            for extra in cart.extra_banks {
-                banks.push(CartBankPair {
-                    roml: bank(extra.roml)?,
-                    romh: bank(extra.romh)?,
-                });
-            }
-            let current_bank = cart.current_bank as usize;
-            memory.cartridge = Some(Cartridge {
-                exrom: cart.exrom,
-                game: cart.game,
-                banking: cart.banking,
-                banks,
-                current_bank,
-                enabled: cart.enabled,
-            });
-        }
-        memory.easyflash = snapshot.easyflash;
-        memory.freeze_cart = snapshot.freeze_cart;
+        memory.cartridge = CartridgePort::from_state(CartridgePortState {
+            cartridge: snapshot.cartridge,
+            easyflash: snapshot.easyflash,
+            freeze_cart: snapshot.freeze_cart,
+        })?;
         if let Some(gr) = snapshot.georam {
             memory.georam = Some(GeoRam {
                 ram: gr.ram,
@@ -683,6 +323,7 @@ impl C64Memory {
     /// Captures the full memory state for runtime snapshot serialization.
     #[must_use]
     pub(crate) fn snapshot_state(&self) -> C64MemorySnapshot {
+        let port = self.cartridge.state();
         C64MemorySnapshot {
             ram: self.ram.as_slice().to_vec(),
             basic_rom: self.basic_rom.as_slice().to_vec(),
@@ -691,29 +332,9 @@ impl C64Memory {
             colour_ram: self.colour_ram.to_vec(),
             port_ddr: self.port_ddr,
             port_data: self.port_data,
-            cartridge: self.cartridge.as_ref().map(|cart| {
-                let bank0 = cart.banks.first();
-                CartridgeSnapshot {
-                    exrom: cart.exrom,
-                    game: cart.game,
-                    roml: bank0.and_then(|b| b.roml.as_ref().map(|b| b.to_vec())),
-                    romh: bank0.and_then(|b| b.romh.as_ref().map(|b| b.to_vec())),
-                    banking: cart.banking,
-                    current_bank: cart.current_bank as u32,
-                    enabled: cart.enabled,
-                    extra_banks: cart
-                        .banks
-                        .iter()
-                        .skip(1)
-                        .map(|b| CartBankSnapshot {
-                            roml: b.roml.as_ref().map(|b| b.to_vec()),
-                            romh: b.romh.as_ref().map(|b| b.to_vec()),
-                        })
-                        .collect(),
-                }
-            }),
-            easyflash: self.easyflash.clone(),
-            freeze_cart: self.freeze_cart.clone(),
+            cartridge: port.cartridge,
+            easyflash: port.easyflash,
+            freeze_cart: port.freeze_cart,
             georam: self.georam.as_ref().map(|gr| GeoRamSnapshot {
                 ram: gr.ram.clone(),
                 page: gr.page,
@@ -780,7 +401,7 @@ impl C64Memory {
     /// What the PLA puts at `addr` for a CPU read, cartridge ROM aside.
     fn selected(&self, addr: u16) -> Selected {
         // Only the ROMs from $A000 up depend on the cartridge.
-        let ultimax = addr >= 0xA000 && self.cart_ultimax();
+        let ultimax = addr >= 0xA000 && self.cartridge.ultimax();
         pla::select(self.effective_port(), ultimax, addr)
     }
 
@@ -790,7 +411,7 @@ impl C64Memory {
         // Cartridge ROM overlays the CPU map first (ROML $8000, ROMH $A000/$E000).
         if addr >= 0x8000
             && !(0xD000..=0xDFFF).contains(&addr)
-            && let Some(byte) = self.cartridge_read(addr)
+            && let Some(byte) = self.cartridge.rom_read(addr, self.effective_port())
         {
             return byte;
         }
@@ -847,24 +468,9 @@ impl C64Memory {
         // Ultimax: the cartridge ROMH's upper half answers VIC fetches at
         // `$3000-$3FFF` (mirroring CPU `$F000-$FFFF`), and the char ROM is
         // not decoded at all.
-        if self.cart_ultimax() {
-            if (0x3000..0x4000).contains(&offset) {
-                let romh_offset = (offset - 0x3000) + 0x1000;
-                if let Some(cart) = &self.freeze_cart {
-                    return cart.romh_peek(romh_offset as u16);
-                }
-                if let Some(ef) = &self.easyflash {
-                    return ef.romh_peek(romh_offset as u16);
-                }
-                if let Some(byte) = self
-                    .cartridge
-                    .as_ref()
-                    .and_then(Cartridge::active_bank)
-                    .and_then(|bank| bank.romh.as_ref())
-                    .map(|romh| romh[romh_offset])
-                {
-                    return byte;
-                }
+        if self.cartridge.ultimax() {
+            if let Some(byte) = self.cartridge.vic_read(offset as u16) {
+                return byte;
             }
             return self.ram[(bank * 0x4000) + offset];
         }
@@ -879,7 +485,7 @@ impl C64Memory {
     /// ROM: `$1000-$1FFF` of banks 0 and 2, except in Ultimax mode.
     #[must_use]
     pub fn vic_reads_character_rom(&self, bank: u8, offset: u16) -> bool {
-        pla::vic_reads_character_rom(self.cart_ultimax(), bank, offset)
+        pla::vic_reads_character_rom(self.cartridge.ultimax(), bank, offset)
     }
 
     /// Reads one colour RAM nibble.
@@ -902,14 +508,6 @@ impl C64Memory {
     #[must_use]
     pub fn colour_ram(&self) -> &[u8] {
         &self.colour_ram
-    }
-
-    const fn hiram(&self) -> bool {
-        self.effective_port() & 0x02 != 0
-    }
-
-    const fn loram(&self) -> bool {
-        self.effective_port() & 0x01 != 0
     }
 }
 
@@ -980,7 +578,9 @@ mod tests {
     #[test]
     fn cart_8k_maps_roml_at_8000() {
         let mut memory = make_memory();
-        memory.insert_cartridge(true, false, Some(Box::new([0xA1; 0x2000])), None);
+        memory
+            .cartridge
+            .insert_rom(true, false, Some(Box::new([0xA1; 0x2000])), None);
         assert_eq!(memory.cpu_read(0x8000), 0xA1);
         assert_eq!(memory.cpu_read(0x9FFF), 0xA1);
         // BASIC + KERNAL unaffected by a plain 8K cart.
@@ -998,7 +598,7 @@ mod tests {
     #[test]
     fn cart_16k_maps_roml_and_romh() {
         let mut memory = make_memory();
-        memory.insert_cartridge(
+        memory.cartridge.insert_rom(
             true,
             true,
             Some(Box::new([0xA1; 0x2000])),
@@ -1015,7 +615,7 @@ mod tests {
     #[test]
     fn cart_16k_keeps_romh_when_loram_low() {
         let mut memory = make_memory();
-        memory.insert_cartridge(
+        memory.cartridge.insert_rom(
             true,
             true,
             Some(Box::new([0xA1; 0x2000])),
@@ -1038,7 +638,7 @@ mod tests {
     #[test]
     fn cart_ultimax_maps_romh_at_e000_and_hides_roms() {
         let mut memory = make_memory();
-        memory.insert_cartridge(
+        memory.cartridge.insert_rom(
             false,
             true,
             Some(Box::new([0xA1; 0x2000])),
@@ -1053,9 +653,11 @@ mod tests {
     #[test]
     fn cart_removed_restores_plain_map() {
         let mut memory = make_memory();
-        memory.insert_cartridge(true, false, Some(Box::new([0xA1; 0x2000])), None);
+        memory
+            .cartridge
+            .insert_rom(true, false, Some(Box::new([0xA1; 0x2000])), None);
         memory.ram_write(0x8000, 0x55);
-        memory.remove_cartridge();
+        memory.cartridge.remove();
         assert_eq!(memory.cpu_read(0x8000), 0x55); // RAM, no ROML overlay
         assert_eq!(memory.cpu_read(0xE000), 0xEE);
     }
