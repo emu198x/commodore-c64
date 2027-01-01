@@ -156,6 +156,12 @@ pub(crate) const EXTRAS_VERSION: u32 = 28;
 /// is between cycles, and speeds up as it loads if `$D030` asks for 2 MHz.
 pub(crate) const C128_FAST_VERSION: u32 = 35;
 
+/// Version 36 is a C64's version 28 or a C128's version 35 with a 1571 on the
+/// serial bus, whose time is now counted in 2 MHz clocks. A machine without one
+/// is still saved as before. An earlier 1571 always ran at 1 MHz, so its counts
+/// are doubled as it loads.
+const DRIVE_1571_VERSION: u32 = 36;
+
 /// How version 28 encodes having no transfer in progress.
 const NO_TRANSFER: [u8; 3] = [0; 3];
 
@@ -191,9 +197,14 @@ pub(crate) fn encode<M: C64FamilyMachine>(
 ) -> Result<Vec<u8>, MachineError> {
     let adapter = runtime.user_port_joysticks.as_ref();
     let extras = runtime.machine().snapshot_extras();
+    let drives = runtime.drives_snapshot();
     let mut bytes = postcard::to_allocvec(&SnapshotEnvelopeV13 {
         version: if extras.is_some() {
-            M::extras_version()
+            if drives.iter().flatten().any(IecDriveSnapshot::is_1571) {
+                DRIVE_1571_VERSION
+            } else {
+                M::extras_version()
+            }
         } else if adapter.is_some() {
             ADAPTER_VERSION
         } else {
@@ -202,7 +213,7 @@ pub(crate) fn encode<M: C64FamilyMachine>(
         profile_id: runtime.profile().profile_id.as_str().to_owned(),
         time: runtime.time(),
         machine: runtime.machine().snapshot_state(),
-        drives: runtime.drives_snapshot(),
+        drives,
         drive_cycle_accum: runtime.drive_cycle_accum_all(),
         iec_bus: runtime.iec_bus().clone(),
         cartridge_image: runtime.cartridge_image_bytes().map(<[u8]>::to_vec),
@@ -251,7 +262,7 @@ pub(crate) fn decode<M: C64FamilyMachine>(
         }
     })?;
     let newest = M::extras_version();
-    if !(SNAPSHOT_VERSION..=newest).contains(&version) {
+    if !(SNAPSHOT_VERSION..=newest).contains(&version) && version != DRIVE_1571_VERSION {
         return Err(MachineError::InvalidSnapshot {
             reason: format!(
                 "unsupported snapshot version {version}; expected {SNAPSHOT_VERSION} to {newest}"
@@ -259,11 +270,11 @@ pub(crate) fn decode<M: C64FamilyMachine>(
         });
     }
 
-    let (snapshot, rest) = postcard::take_from_bytes::<SnapshotEnvelopeV13<M::Snapshot>>(bytes)
+    let (mut snapshot, rest) = postcard::take_from_bytes::<SnapshotEnvelopeV13<M::Snapshot>>(bytes)
         .map_err(decode_failed)?;
     debug_assert_eq!(snapshot.version, version);
     let (adapter, extras) = match version {
-        EXTRAS_VERSION..=C128_FAST_VERSION => postcard::take_from_bytes::<Option<Adapter>>(rest)
+        EXTRAS_VERSION..=DRIVE_1571_VERSION => postcard::take_from_bytes::<Option<Adapter>>(rest)
             .map(|(adapter, extras)| (adapter, Some(extras.to_vec()))),
         PADDLE_VERSION => postcard::take_from_bytes::<Option<Adapter>>(rest)
             .map(|(adapter, extras)| (adapter, Some([extras, &NO_TRANSFER].concat()))),
@@ -280,6 +291,19 @@ pub(crate) fn decode<M: C64FamilyMachine>(
                 runtime.profile().profile_id.as_str()
             ),
         });
+    }
+
+    if version < DRIVE_1571_VERSION {
+        for (drive, since) in snapshot
+            .drives
+            .iter_mut()
+            .zip(&mut snapshot.drive_cycle_accum)
+        {
+            if drive.as_ref().is_some_and(IecDriveSnapshot::is_1571) {
+                *drive = drive.take().map(IecDriveSnapshot::with_2mhz_clocks);
+                *since *= 2;
+            }
+        }
     }
 
     let had_no_drives = M::had_no_drives(extras.as_deref());

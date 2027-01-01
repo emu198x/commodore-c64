@@ -395,6 +395,10 @@ impl C64FamilyMachine for C128 {
         Self::needs_serial_bus(self)
     }
 
+    fn hears_fast_serial(&self) -> bool {
+        Self::hears_fast_serial(self)
+    }
+
     fn sync_iec_bus(&mut self, bus: &mut IecBus) {
         Self::sync_iec_bus(self, bus);
     }

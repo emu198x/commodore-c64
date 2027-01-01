@@ -637,6 +637,12 @@ impl<M: C64FamilyMachine> C64FamilyRuntime<M> {
 
     pub(crate) fn set_iec_bus(&mut self, bus: IecBus) {
         self.iec_bus = bus;
+        if self.drives.iter().any(Option::is_some) {
+            for drive in self.drives.iter().flatten() {
+                drive.drive_fast_lines(&mut self.iec_bus);
+            }
+            self.machine.sync_iec_bus(&mut self.iec_bus);
+        }
     }
 
     pub(crate) fn set_drive_cycle_accum_all(&mut self, accum: [u64; IEC_PORT_COUNT]) {
@@ -1127,6 +1133,24 @@ impl<M: C64FamilyMachine> C64FamilyRuntime<M>
 where
     Self: emu198x_shell::DebugTarget,
 {
+    /// Whether drives that are `behind` by so many of the computer's cycles
+    /// must catch up, in case one starts to send on the fast serial lines. The
+    /// computer's CIA shifts those bits in by itself, so it cannot be left to
+    /// notice them later.
+    ///
+    /// A drive that is set to send keeps step. One that isn't has to point its
+    /// buffers outwards, turn its serial port round and write a byte, so its
+    /// first edge comes at least 11 cycles of a 2 MHz CPU after the first of
+    /// those, and being 4 cycles behind is no risk.
+    fn fast_drives_are_due(&self, behind: u64) -> bool {
+        const SAFE_LAG: u64 = 4;
+        self.drives.iter().flatten().any(|drive| {
+            drive
+                .fast_serial()
+                .is_some_and(|sending| sending || behind >= SAFE_LAG)
+        })
+    }
+
     /// Runs the drives until the computer is furthest behind again.
     ///
     /// Drives affect each other only through the serial bus. So each runs
@@ -1184,6 +1208,7 @@ where
         // ticks, so the others only need to look again after a change.
         let mut seen_bus = None;
         let tracing_drive = self.trace_drive_rom_window.is_some();
+        let mut caught_up = self.machine.phi2_cycles();
 
         while self.time < target {
             // The drives fall behind until the computer may look at the serial
@@ -1193,9 +1218,12 @@ where
             if any_drive
                 && (tracing_drive
                     || self.machine.needs_serial_bus()
+                    || (self.machine.hears_fast_serial()
+                        && self.fast_drives_are_due(self.machine.phi2_cycles() - caught_up))
                     || self.machine.phi2_cycles() + 1 >= target.get())
             {
                 self.run_drives(&mut turns);
+                caught_up = self.machine.phi2_cycles();
                 // Every drive looks at the bus again after the computer.
                 seen_bus = None;
             }
