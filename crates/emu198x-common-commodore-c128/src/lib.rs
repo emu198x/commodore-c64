@@ -880,8 +880,9 @@ impl C128 {
     }
 
     /// A debugger write to what the 8502 sees at `addr`. It lands in the RAM
-    /// under any ROM or I/O, so it never sets off a chip; an MMU register
-    /// at `$FF00-$FF04` is written, since that is all the address holds.
+    /// under any ROM or I/O, or that an Ultimax cartridge hides, so it never
+    /// sets off a chip; an MMU register at `$FF00-$FF04` is written, since that
+    /// is all the address holds.
     pub fn poke(&mut self, addr: u16, value: u8) {
         match self.target_8502(addr) {
             Target::MmuMirror(index) => self.mmu.write_mirror(index, value),
@@ -1234,12 +1235,20 @@ impl C128 {
             return Target::Cartridge(byte);
         }
         match pla::select(port, self.memory.cartridge.ultimax(), addr) {
+            Selected::Ram if self.ram_hidden(addr) => Target::OpenBus,
             Selected::Ram => Target::Ram(self.mmu.ram_address(addr)),
             Selected::Basic => Target::C64Basic(addr - 0xA000),
             Selected::CharacterRom => Target::CharRom(addr - 0xD000),
             Selected::Io => Target::Io,
             Selected::Kernal => Target::C64Kernal(addr - 0xE000),
         }
+    }
+
+    /// Whether a C64 cartridge in Ultimax mode keeps the RAM at `addr` off the
+    /// bus, for reads and writes alike. The PLA does the same for the 8502 and
+    /// a REU transfer, and at either clock speed.
+    fn ram_hidden(&self, addr: u16) -> bool {
+        self.memory.c64_mode.active() && !pla::ram_answers(self.memory.cartridge.ultimax(), addr)
     }
 
     fn read_8502(&mut self, addr: u16) -> u8 {
@@ -1276,7 +1285,9 @@ impl C128 {
                 {
                     cartridge.rom_write(addr, value);
                 }
-                self.write_ram_under(target, addr, value);
+                if !self.ram_hidden(addr) {
+                    self.write_ram_under(target, addr, value);
+                }
             }
         }
         if addr == 0xFF00 {
@@ -1299,6 +1310,7 @@ impl C128 {
             DmaAccess::Write(addr, value) => {
                 match self.target_dma(addr) {
                     Target::Io => self.io_write(addr, value),
+                    _ if self.ram_hidden(addr) => {}
                     _ => {
                         let address = self.mmu.dma_ram_address(addr);
                         self.memory.ram[address as usize] = value;
