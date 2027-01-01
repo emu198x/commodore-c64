@@ -385,9 +385,10 @@ fn c64_mode_keeps_the_ram_bank_it_was_entered_with() {
 fn a_prg_in_c64_mode_moves_basic_v2s_pointer() {
     let mut c128 = c64_mode_machine();
     let prg = [0x01, 0x08, 0x07, 0x08, 0x0A, 0x00, 0x80, 0x00, 0x00, 0x00];
+    let before = c128.ram(0x1210);
     assert_eq!(c128.load_prg(&prg), Ok(0x0801));
     assert_eq!([c128.ram(0x2D), c128.ram(0x2E)], [0x09, 0x08]);
-    assert_eq!(c128.ram(0x1210), 0, "BASIC 7.0's is left alone");
+    assert_eq!(c128.ram(0x1210), before, "BASIC 7.0's is left alone");
 }
 
 /// A machine whose 8502 has the bus and spins, with CIA 1 set up as the
@@ -455,11 +456,12 @@ fn the_light_pen_line_latches_the_beam() {
     assert_eq!(c128.vic_register(0x14), 100);
 }
 
-/// A machine whose KERNAL spins, with an NMI handler that counts at `$0401`.
+/// A machine whose KERNAL spins, with an NMI handler that counts at `$0481`,
+/// which powers on at 0.
 fn machine_counting_nmis() -> C128 {
     let mut roms = handover_roms();
-    // $E100: INC $0401; RTI.
-    roms.0[0x2100..0x2104].copy_from_slice(&[0xEE, 0x01, 0x04, 0x40]);
+    // $E100: INC $0481; RTI.
+    roms.0[0x2100..0x2104].copy_from_slice(&[0xEE, 0x81, 0x04, 0x40]);
     roms.0[0x3FFA] = 0x00;
     roms.0[0x3FFB] = 0xE1;
     machine(&roms)
@@ -475,11 +477,11 @@ fn restore_interrupts_the_8502_once_a_press() {
         c128.set_restore(true);
         c128.run_frame();
         c128.run_frame();
-        assert_eq!(c128.ram(0x0401), press, "held down it is one interrupt");
+        assert_eq!(c128.ram(0x0481), press, "held down it is one interrupt");
         c128.set_restore(false);
         c128.run_frame();
         c128.run_frame();
-        assert_eq!(c128.ram(0x0401), press);
+        assert_eq!(c128.ram(0x0481), press);
     }
 }
 
@@ -496,7 +498,7 @@ fn a_new_machine_after_a_reset_has_the_same_things_plugged_in() {
     assert_eq!(after.port_state().ports, before.port_state().ports);
     after.run_frame();
     after.run_frame();
-    assert_eq!(after.ram(0x0401), 0, "RESTORE held through it does nothing");
+    assert_eq!(after.ram(0x0481), 0, "RESTORE held through it does nothing");
 }
 
 /// A `.crt` image of an unbanked cartridge: its lines (0 is pulled low), and
@@ -556,7 +558,8 @@ fn c64_mode_maps_a_cartridge_as_the_c64_does() {
         .insert_crt(&crt(1, 0, &[(0x8000, 0x11), (0xE000, 0x33)]))
         .expect("Ultimax");
     set_port(&mut c128, 0x30);
-    assert_eq!(seen(&c128), [0x11, 0x00, 0x33]);
+    // Nothing answers at $A000. Both machines give the RAM there.
+    assert_eq!(seen(&c128), [0x11, c128.ram(0xA000), 0x33]);
     assert!(!c128.memory.is_character_rom(0x1000));
     assert_eq!(c128.memory.read_vram(0x3000), 0x33, "the VIC sees ROMH");
 }
@@ -770,6 +773,7 @@ fn a_write_to_ff00_sets_the_memory_map_and_starts_a_waiting_transfer() {
         roms.0[0x2000..0x2003].copy_from_slice(&[0x4C, 0x00, 0x10]);
         let mut c128 = machine(&roms);
         c128.expansion_ram_mut().attach_reu(128);
+        c128.memory.ram[0x0400] = 0;
         c128.memory.ram[0x3000..0x3010].fill(0x77);
         transfer(&mut c128, STASH, 0x3000, 0x10);
         // Under the I/O chips, so it shows which map the transfer saw.
@@ -874,4 +878,14 @@ fn c64_mode_transfers_as_a_c64_does() {
         c128.tick();
     }
     assert_eq!((c128.ram(0xC000), c128.ram(0xFF00)), (0xBB, 0x5A));
+}
+
+#[test]
+fn both_ram_banks_come_up_in_the_c64s_pattern() {
+    let c128 = machine(&handover_roms());
+    for bank in [0, 0x1_0000] {
+        for (addr, expected) in [(0x0800, 0xFF), (0x087F, 0xFF), (0x0880, 0), (0xFEFF, 0)] {
+            assert_eq!(c128.ram(bank | addr), expected, "{bank:X} {addr:X}");
+        }
+    }
 }

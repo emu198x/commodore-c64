@@ -39,15 +39,15 @@ fn autostart(program: &[u8]) -> Vec<u8> {
     rom
 }
 
-/// Copy a byte from each address to `$0400` up, count the runs in `$0410`,
-/// and stop.
+/// Copy a byte from each address to `$0400` up, count the runs in `$0490`,
+/// which powers on at 0, and stop.
 fn report(addresses: &[u16]) -> Vec<u8> {
     let mut program = vec![0x78]; // SEI
     for (to, from) in addresses.iter().enumerate() {
         let [lo, hi] = from.to_le_bytes();
         program.extend([0xAD, lo, hi, 0x8D, to as u8, 0x04]);
     }
-    program.extend([0xEE, 0x10, 0x04, 0xD0, 0xFE, 0xF0, 0xFE]); // INC, then loop
+    program.extend([0xEE, 0x90, 0x04, 0xD0, 0xFE, 0xF0, 0xFE]); // INC, then loop
     program
 }
 
@@ -330,8 +330,8 @@ fn the_real_roms_start_each_kind_of_cartridge() {
     }
 }
 
-/// `INC $0410`, then back to the KERNAL.
-const COUNT_AND_RETURN: [u8; 4] = [0xEE, 0x10, 0x04, 0x60];
+/// `INC $1390`, which powers on at 0, then back to the KERNAL.
+const COUNT_AND_RETURN: [u8; 4] = [0xEE, 0x90, 0x13, 0x60];
 
 #[test]
 #[ignore = "needs the real C128 and C64 ROMs"]
@@ -343,17 +343,15 @@ fn the_real_roms_start_function_roms_in_either_area() {
             let mut runtime = started_with(model, &c128_crt(0, &[(0, address, rom)]));
             assert!(!in_c64_mode(&runtime));
             assert_eq!(seen::<2>(&runtime), [0x43, 0x00], "{address:04X}");
-            assert_eq!(runtime.machine().ram(0x0410), 1);
+            assert_eq!(runtime.machine().ram(0x0490), 1);
             runtime.reset(ResetKind::Hard);
             run_frames(&mut runtime, 150);
-            assert_eq!(runtime.machine().ram(0x0410), 1, "after a reset");
+            assert_eq!(runtime.machine().ram(0x0490), 1, "after a reset");
 
             // Any other ID is called once BASIC is up, and can return to it.
-            let mut program = COUNT_AND_RETURN.to_vec();
-            program[1..3].copy_from_slice(&[0x10, 0x13]);
-            let rom = function_rom(address, 0xFF, &program);
+            let rom = function_rom(address, 0xFF, &COUNT_AND_RETURN);
             let runtime = started_with_frames(model, &c128_crt(0, &[(0, address, rom)]), 700);
-            assert_eq!(runtime.machine().ram(0x1310), 1, "{address:04X}");
+            assert_eq!(runtime.machine().ram(0x1390), 1, "{address:04X}");
             let screen = query(&runtime, "screen.text.lines").expect("screen");
             assert!(screen.to_string().contains("READY."), "{address:04X}");
         }
@@ -367,18 +365,19 @@ fn the_real_roms_start_function_roms_in_either_area() {
 fn the_real_roms_start_an_internal_rom() {
     for model in C128Model::ALL {
         for (area, address) in [(0, 0x8000), (1, 0xC000)] {
-            let mut program = COUNT_AND_RETURN.to_vec();
-            program[1..3].copy_from_slice(&[0x10, 0x13]);
             let mut image = vec![0; 0x8000];
-            image[area * 0x4000..][..0x4000]
-                .copy_from_slice(&function_rom(address, 0xFE, &program));
+            image[area * 0x4000..][..0x4000].copy_from_slice(&function_rom(
+                address,
+                0xFE,
+                &COUNT_AND_RETURN,
+            ));
             let mut runtime =
                 C128Runtime::from_firmware(model, &real_firmware()).expect("firmware");
             fit_rom(&mut runtime, &image).expect("ROM");
             runtime.reset(ResetKind::Hard);
             run_frames(&mut runtime, 700);
             let ram = |addr| runtime.machine().ram(addr);
-            assert_eq!(ram(0x1310), 1, "{address:04X}");
+            assert_eq!(ram(0x1390), 1, "{address:04X}");
             let ids: Vec<u8> = (0x0AC1..=0x0AC4).map(ram).collect();
             assert_eq!(
                 ids.iter().filter(|id| **id == 0xFE).count(),
@@ -425,9 +424,9 @@ fn the_freeze_button_reaches_the_cartridge() {
     rom[0x1FFA..0x1FFC].copy_from_slice(&[0x00, 0xE1]);
     let mut runtime = started_with(C128Model::C128Pal, &crt(1, 0, 1, &[(0, 0x8000, rom)]));
     let ram = |runtime: &C128Runtime, addr| runtime.machine().ram(addr);
-    let (runs, before) = (ram(&runtime, 0x0410), ram(&runtime, 0x0411));
+    let (runs, before) = (ram(&runtime, 0x0490), ram(&runtime, 0x0411));
     press_freeze(&mut runtime);
     run_frames(&mut runtime, 2);
-    assert_eq!(ram(&runtime, 0x0410), runs);
+    assert_eq!(ram(&runtime, 0x0490), runs);
     assert_eq!(ram(&runtime, 0x0411), before.wrapping_add(1));
 }

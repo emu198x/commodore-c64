@@ -44,6 +44,7 @@ mod vdc;
 pub use c64_mode::C64Mode;
 pub use emu198x_commodore_datasette::Datasette;
 use emu198x_common_commodore_c64::KeyboardMatrix;
+use emu198x_common_commodore_c64::memory::fill_power_on_ram;
 use emu198x_common_commodore_c64::pla::{self, Selected};
 use emu198x_common_commodore_c64::prg_loader::{self, RamAccess};
 use emu198x_common_commodore_c64::{
@@ -295,6 +296,17 @@ impl VicMemory for FastBus<'_> {
     }
 }
 
+/// Both banks as they come up, in the C64's pattern.
+///
+/// That is an inference: we have no reading from a real C128. Its RAM is the
+/// same kind of chip as an early C64's, the 64K by 1 4164 (Commodore
+/// C-128/C128D Service Manual, 1987, "Random Access Memory").
+fn power_on_ram() -> Vec<u8> {
+    let mut ram = vec![0; RAM_SIZE];
+    fill_power_on_ram(&mut ram);
+    ram
+}
+
 /// The cycles of a raster line in which the VIC refreshes the RAM, in the first
 /// half of each.
 const REFRESH_CYCLES: std::ops::RangeInclusive<u8> = 11..=15;
@@ -361,7 +373,7 @@ impl C128 {
         let mut basic = checked("BASIC low", roms.basic_lo, 0x4000)?;
         basic.extend(checked("BASIC high", roms.basic_hi, 0x4000)?);
         let memory = Memory {
-            ram: vec![0; RAM_SIZE],
+            ram: power_on_ram(),
             basic,
             kernal: checked("KERNAL", roms.kernal, 0x4000)?,
             chargen: checked("character", roms.chargen, 0x2000)?,
