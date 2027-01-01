@@ -5,11 +5,11 @@ edition.workspace = true
 # Published, and versioned on its own, since 2026-12-10, when its family
 # moved to its own repository
 # (decisions/workspace-shape.md, § Amendment 2026-11-02).
-version = "0.56.6"
+version = "0.56.7"
 license.workspace = true
 homepage.workspace = true
 repository.workspace = true
 [dependencies]
-emu198x-common-commodore-c128 = { path = "../emu198x-common-commodore-c128", version = "0.57.6" }
+emu198x-common-commodore-c128 = { path = "../emu198x-common-commodore-c128", version = "0.57.7" }
 [lints]
 workspace = true
