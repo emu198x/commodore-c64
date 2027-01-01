@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.57.9](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-c128-v0.57.8...emu198x-common-commodore-c128-v0.57.9) - 2027-01-01
+
+### Fixed
+
+- *(c128)* keep the C128's RAM off the bus under an Ultimax cartridge
+- *(c128)* read the VIC's last byte from empty I/O pages in C128 mode
+
 ## [0.57.8](https://github.com/emu198x/commodore-c64/compare/emu198x-common-commodore-c128-v0.57.7...emu198x-common-commodore-c128-v0.57.8) - 2027-01-01
 
 ### Fixed
