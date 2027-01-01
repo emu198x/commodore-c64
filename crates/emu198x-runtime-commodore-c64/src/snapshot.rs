@@ -148,9 +148,13 @@ pub(crate) const EXTRAS_VERSION: u32 = 28;
 /// Version 33 adds the ROM in its internal socket. An earlier one has the socket
 /// empty.
 ///
-/// Version 34 adds its tape deck and CAPS LOCK key. Every C128 save uses it. An
-/// earlier one has no tape and the key up.
-pub(crate) const C128_TAPE_VERSION: u32 = 34;
+/// Version 34 adds its tape deck and CAPS LOCK key. An earlier one has no tape
+/// and the key up.
+///
+/// Version 35 adds the half of a 2 MHz cycle that a step can stop after. Every
+/// C128 save uses it. Before it the 8502 always ran at 1 MHz, so an earlier one
+/// is between cycles, and speeds up as it loads if `$D030` asks for 2 MHz.
+pub(crate) const C128_FAST_VERSION: u32 = 35;
 
 /// How version 28 encodes having no transfer in progress.
 const NO_TRANSFER: [u8; 3] = [0; 3];
@@ -259,7 +263,7 @@ pub(crate) fn decode<M: C64FamilyMachine>(
         .map_err(decode_failed)?;
     debug_assert_eq!(snapshot.version, version);
     let (adapter, extras) = match version {
-        EXTRAS_VERSION..=C128_TAPE_VERSION => postcard::take_from_bytes::<Option<Adapter>>(rest)
+        EXTRAS_VERSION..=C128_FAST_VERSION => postcard::take_from_bytes::<Option<Adapter>>(rest)
             .map(|(adapter, extras)| (adapter, Some(extras.to_vec()))),
         PADDLE_VERSION => postcard::take_from_bytes::<Option<Adapter>>(rest)
             .map(|(adapter, extras)| (adapter, Some([extras, &NO_TRANSFER].concat()))),

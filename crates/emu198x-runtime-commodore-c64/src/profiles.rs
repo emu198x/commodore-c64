@@ -258,8 +258,7 @@ fn cartridge_slot() -> MediaSlot {
 ///
 /// Both run the same international ROMs; the KERNAL tells PAL from NTSC by
 /// counting the VIC-IIe's lines. C64 mode runs the C64's own BASIC and KERNAL,
-/// which are optional. The machine does not yet model the 2 MHz clock or fast
-/// serial. Its media are tapes, disks and cartridges: a C64 cartridge starts
+/// which are optional. The machine does not yet model fast serial. Its media are tapes, disks and cartridges: a C64 cartridge starts
 /// C64 mode, and its own cartridges run in C128 mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum C128Model {

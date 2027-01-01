@@ -935,6 +935,18 @@ impl C128 {
             Self::Ntsc(m) => m.c128_cartridge(),
         }
     }
+    pub fn first_half(&self) -> Option<u8> {
+        match self {
+            Self::Pal(m) => m.first_half(),
+            Self::Ntsc(m) => m.first_half(),
+        }
+    }
+    pub fn set_first_half(&mut self, byte: Option<u8>) {
+        match self {
+            Self::Pal(m) => m.set_first_half(byte),
+            Self::Ntsc(m) => m.set_first_half(byte),
+        }
+    }
     pub fn set_caps_lock(&mut self, down: bool) {
         match self {
             Self::Pal(m) => m.set_caps_lock(down),
