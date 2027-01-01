@@ -2,6 +2,9 @@
 //!
 //! Concrete owners live in the four regional breadbin/C64C machine crates.
 //! The original regression suite is family evidence, not board-exclusive evidence.
+//!
+//! The memory map rules ([`pla`]) and the program loader ([`prg_loader`]) are
+//! public because the C128 uses both in C64 mode.
 
 mod action_replay;
 pub mod config;
