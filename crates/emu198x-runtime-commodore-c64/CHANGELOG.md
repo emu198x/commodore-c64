@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.61.6](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.61.5...emu198x-runtime-commodore-c64-v0.61.6) - 2027-01-02
+
+### Fixed
+
+- type lines into a large program without losing characters
+
 ## [0.61.5](https://github.com/emu198x/commodore-c64/compare/emu198x-runtime-commodore-c64-v0.61.4...emu198x-runtime-commodore-c64-v0.61.5) - 2027-01-02
 
 ### Added
