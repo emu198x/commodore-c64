@@ -87,7 +87,7 @@ fn joysticks_and_paddles_reach_the_program() {
     let moved = [
         button(2, "left", false),
         button(1, "fire", false),
-        axis("x", i16::MIN),
+        axis("x", i16::MAX),
         axis("y", 0),
     ];
     assert_eq!(seen(&mut runtime, &moved), [0xBF, 0xFF, 0x00, 0x7F]);
