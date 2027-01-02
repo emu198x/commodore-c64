@@ -1,0 +1,274 @@
+program	chip	cycles	reference	expected	reason
+D011Test/disable-bad.prg	6569	100000000	D011Test/references/disable-bad.prg.png	pass	
+D011Test/disable-bad_ntsc.prg	6567	100000000	D011Test/references/disable-bad_ntsc.prg.png	pass	
+banking/banking.prg	6569	10000000	banking/references/banking.prg.png	pass	
+border/border-250.prg	6569	10000000	border/references/border-250.prg.png	pass	
+border/border-251.prg	6569	10000000	border/references/border-251.prg.png	pass	
+border/border-252.prg	6569	10000000	border/references/border-252.prg.png	pass	
+border/border-bm-idle.prg	6569	10000000	border/references/border-bm-idle.prg.png	pass	
+border/border-bm-ysh.prg	6569	10000000	border/references/border-bm-ysh.prg.png	pass	
+border/border-bm-ysh2.prg	6569	10000000	border/references/border-bm-ysh2.prg.png	pass	
+border/border-mcbm.prg	6569	10000000	border/references/border-mcbm.prg.png	pass	
+border/hvborder1.prg	6569	11000000	border/references/hvborder1.prg.png	pass	
+border/hvborder2.prg	6569	11000000	border/references/hvborder2.prg.png	pass	
+border/vborder-32-08.prg	6569	12000000	border/references/vborder-32-08.prg.png	24000 dots fa29895c81a6baa1	The vertical border is checked once a line, not in cycle 63 and at the left edge: https://github.com/emu198x/emu198x/issues/3227
+border/vborder-32-09.prg	6569	12000000	border/references/vborder-32-09.prg.png	24000 dots 314f4228f3f6f41e	The vertical border is checked once a line, not in cycle 63 and at the left edge: https://github.com/emu198x/emu198x/issues/3227
+border/vborder-33-08.prg	6569	12000000	border/references/vborder-33-08.prg.png	22720 dots 196da3301e839349	The vertical border is checked once a line, not in cycle 63 and at the left edge: https://github.com/emu198x/emu198x/issues/3227
+border/vborder-33-09.prg	6569	12000000	border/references/vborder-33-09.prg.png	pass	
+border/vborder2-21.prg	6569	12000000	border/references/vborder2-21.prg.png	pass	
+border/vborder2-22.prg	6569	12000000	border/references/vborder2-22.prg.png	pass	
+border/vborder2-35.prg	6569	12000000	border/references/vborder2-35.prg.png	1280 dots a5cdbdac6fe41b39	The vertical border is checked once a line, not in cycle 63 and at the left edge: https://github.com/emu198x/emu198x/issues/3227
+border/vborder2-36.prg	6569	12000000	border/references/vborder2-36.prg.png	960 dots 57add50c09da362d	The vertical border is checked once a line, not in cycle 63 and at the left edge: https://github.com/emu198x/emu198x/issues/3227
+border/vborder2-63.prg	6569	12000000	border/references/vborder2-63.prg.png	960 dots bc14172c46a3f37a	The vertical border is checked once a line, not in cycle 63 and at the left edge: https://github.com/emu198x/emu198x/issues/3227
+border/vborder2-64.prg	6569	12000000	border/references/vborder2-64.prg.png	pass	
+colorfetchbug/bitmap.prg	6569	7100000	colorfetchbug/references/bitmap.prg.png	pass	
+colorfetchbug/main.prg	6569	7100000	colorfetchbug/references/main.prg.png	pass	
+colorfetchbug/main2.prg	6569	7100000	colorfetchbug/references/main2.prg.png	pass	
+colorfetchbug/main3.prg	6569	7100000	colorfetchbug/references/main3.prg.png	pass	
+colorfetchbug/main4.prg	6569	7100000	colorfetchbug/references/main4.prg.png	pass	
+colorram/test.prg	6569	100000000	-	pass	
+colorsplit/colorsplit.prg	6569	14000000	colorsplit/references/colorsplit.prg.png	pass	
+dentest/den01-48-0.prg	6569	10000000	dentest/references/den01-48-0.prg.png	pass	
+dentest/den01-48-0_ntsc.prg	6567	10000000	dentest/references/den01-48-0_ntsc.prg.png	pass	
+dentest/den01-48-1.prg	6569	10000000	dentest/references/den01-48-1.prg.png	pass	
+dentest/den01-48-1_ntsc.prg	6567	10000000	dentest/references/den01-48-1_ntsc.prg.png	pass	
+dentest/den01-48-2.prg	6569	10000000	dentest/references/den01-48-2.prg.png	pass	
+dentest/den01-48-2_ntsc.prg	6567	10000000	dentest/references/den01-48-2_ntsc.prg.png	pass	
+dentest/den01-49-0.prg	6569	10000000	dentest/references/den01-49-0.prg.png	pass	
+dentest/den01-49-0_ntsc.prg	6567	10000000	dentest/references/den01-49-0_ntsc.prg.png	pass	
+dentest/den01-49-1.prg	6569	10000000	dentest/references/den01-49-1.prg.png	34715 dots c90b2e99d3eab166	Turning the display on in the last cycle of line 48 is ignored: https://github.com/emu198x/emu198x/issues/3228
+dentest/den01-49-1_ntsc.prg	6567	10000000	dentest/references/den01-49-1_ntsc.prg.png	pass	
+dentest/den01-49-2.prg	6569	10000000	dentest/references/den01-49-2.prg.png	pass	
+dentest/den01-49-2_ntsc.prg	6567	10000000	dentest/references/den01-49-2_ntsc.prg.png	pass	
+dentest/den10-48-0.prg	6569	10000000	dentest/references/den10-48-0.prg.png	pass	
+dentest/den10-48-0_ntsc.prg	6567	10000000	dentest/references/den10-48-0_ntsc.prg.png	pass	
+dentest/den10-48-1.prg	6569	10000000	dentest/references/den10-48-1.prg.png	pass	
+dentest/den10-48-1_ntsc.prg	6567	10000000	dentest/references/den10-48-1_ntsc.prg.png	pass	
+dentest/den10-48-2.prg	6569	10000000	dentest/references/den10-48-2.prg.png	pass	
+dentest/den10-48-2_ntsc.prg	6567	10000000	dentest/references/den10-48-2_ntsc.prg.png	pass	
+dentest/den10-51-0.prg	6569	10000000	dentest/references/den10-51-0.prg.png	pass	
+dentest/den10-51-0_ntsc.prg	6567	10000000	dentest/references/den10-51-0_ntsc.prg.png	pass	
+dentest/den10-51-1.prg	6569	10000000	dentest/references/den10-51-1.prg.png	pass	
+dentest/den10-51-1_ntsc.prg	6567	10000000	dentest/references/den10-51-1_ntsc.prg.png	pass	
+dentest/den10-51-2.prg	6569	10000000	dentest/references/den10-51-2.prg.png	pass	
+dentest/den10-51-2_ntsc.prg	6567	10000000	dentest/references/den10-51-2_ntsc.prg.png	pass	
+dentest/den10-51-3.prg	6569	10000000	dentest/references/den10-51-3.prg.png	pass	
+dentest/den10-51-3_ntsc.prg	6567	10000000	dentest/references/den10-51-3_ntsc.prg.png	pass	
+dentest/denrsel-0.prg	6569	10000000	dentest/references/denrsel-0.prg.png	pass	
+dentest/denrsel-0_ntsc.prg	6567	10000000	dentest/references/denrsel-0_ntsc.prg.png	pass	
+dentest/denrsel-1.prg	6569	10000000	dentest/references/denrsel-1.prg.png	pass	
+dentest/denrsel-1_ntsc.prg	6567	10000000	dentest/references/denrsel-1_ntsc.prg.png	pass	
+dentest/denrsel-2.prg	6569	10000000	dentest/references/denrsel-2.prg.png	pass	
+dentest/denrsel-2_ntsc.prg	6567	10000000	dentest/references/denrsel-2_ntsc.prg.png	pass	
+dentest/denrsel-63.prg	6569	10000000	dentest/references/denrsel-63.prg.png	pass	
+dentest/denrsel-63_ntsc.prg	6567	10000000	dentest/references/denrsel-63_ntsc.prg.png	pass	
+dentest/denrsel-s0.prg	6569	10000000	dentest/references/denrsel-s0.prg.png	pass	
+dentest/denrsel-s0_ntsc.prg	6567	10000000	dentest/references/denrsel-s0_ntsc.prg.png	pass	
+dentest/denrsel-s1.prg	6569	10000000	dentest/references/denrsel-s1.prg.png	pass	
+dentest/denrsel-s1_ntsc.prg	6567	10000000	dentest/references/denrsel-s1_ntsc.prg.png	pass	
+dentest/denrsel-s2.prg	6569	10000000	dentest/references/denrsel-s2.prg.png	pass	
+dentest/denrsel-s2_ntsc.prg	6567	10000000	dentest/references/denrsel-s2_ntsc.prg.png	pass	
+dentest/denrsel55.prg	6569	10000000	dentest/references/denrsel55.prg.png	pass	
+dentest/denrsel55_ntsc.prg	6567	10000000	dentest/references/denrsel55_ntsc.prg.png	pass	
+dmadelay/test1-2a-03.prg	6569	10000000	dmadelay/references/test1-2a-03.prg.png	pass	
+dmadelay/test1-2a-04.prg	6569	10000000	dmadelay/references/test1-2a-04.prg.png	pass	
+dmadelay/test1-2a-10.prg	6569	10000000	dmadelay/references/test1-2a-10.prg.png	pass	
+dmadelay/test1-2a-11.prg	6569	10000000	dmadelay/references/test1-2a-11.prg.png	pass	
+dmadelay/test1-2a-16.prg	6569	10000000	dmadelay/references/test1-2a-16.prg.png	pass	
+dmadelay/test1-2a-17.prg	6569	10000000	dmadelay/references/test1-2a-17.prg.png	pass	
+dmadelay/test1-2a-18.prg	6569	10000000	dmadelay/references/test1-2a-18.prg.png	pass	
+dmadelay/test1-2e-03-ntsc.prg	6567	10000000	dmadelay/references/test1-2e-03-ntsc.prg.png	pass	
+dmadelay/test1-2e-04-ntsc.prg	6567	10000000	dmadelay/references/test1-2e-04-ntsc.prg.png	pass	
+dmadelay/test1-2e-10-ntsc.prg	6567	10000000	dmadelay/references/test1-2e-10-ntsc.prg.png	pass	
+dmadelay/test1-2e-11-ntsc.prg	6567	10000000	dmadelay/references/test1-2e-11-ntsc.prg.png	pass	
+dmadelay/test1-2e-16-ntsc.prg	6567	10000000	dmadelay/references/test1-2e-16-ntsc.prg.png	pass	
+dmadelay/test1-2e-17-ntsc.prg	6567	10000000	dmadelay/references/test1-2e-17-ntsc.prg.png	pass	
+dmadelay/test1-2e-18-ntsc.prg	6567	10000000	dmadelay/references/test1-2e-18-ntsc.prg.png	pass	
+dmadelay/test2-28-05.prg	6569	10000000	dmadelay/references/test2-28-05.prg.png	pass	
+dmadelay/test2-28-06.prg	6569	10000000	dmadelay/references/test2-28-06.prg.png	pass	
+dmadelay/test2-28-11.prg	6569	10000000	dmadelay/references/test2-28-11.prg.png	pass	
+dmadelay/test2-28-12.prg	6569	10000000	dmadelay/references/test2-28-12.prg.png	pass	
+dmadelay/test2-28-16.prg	6569	10000000	dmadelay/references/test2-28-16.prg.png	pass	
+dmadelay/test2-28-17.prg	6569	10000000	dmadelay/references/test2-28-17.prg.png	pass	
+dmadelay/test2-28-18.prg	6569	10000000	dmadelay/references/test2-28-18.prg.png	pass	
+dmadelay/test2-2c-05-ntsc.prg	6567	10000000	dmadelay/references/test2-2c-05-ntsc.prg.png	pass	
+dmadelay/test2-2c-06-ntsc.prg	6567	10000000	dmadelay/references/test2-2c-06-ntsc.prg.png	pass	
+dmadelay/test2-2c-11-ntsc.prg	6567	10000000	dmadelay/references/test2-2c-11-ntsc.prg.png	pass	
+dmadelay/test2-2c-12-ntsc.prg	6567	10000000	dmadelay/references/test2-2c-12-ntsc.prg.png	pass	
+dmadelay/test2-2c-16-ntsc.prg	6567	10000000	dmadelay/references/test2-2c-16-ntsc.prg.png	pass	
+dmadelay/test2-2c-17-ntsc.prg	6567	10000000	dmadelay/references/test2-2c-17-ntsc.prg.png	pass	
+dmadelay/test2-2c-18-ntsc.prg	6567	10000000	dmadelay/references/test2-2c-18-ntsc.prg.png	pass	
+dmadelay/test3-28-07.prg	6569	10000000	dmadelay/references/test3-28-07.prg.png	pass	
+dmadelay/test3-28-08.prg	6569	10000000	dmadelay/references/test3-28-08.prg.png	pass	
+dmadelay/test3-28-13.prg	6569	10000000	dmadelay/references/test3-28-13.prg.png	pass	
+dmadelay/test3-28-14.prg	6569	10000000	dmadelay/references/test3-28-14.prg.png	pass	
+dmadelay/test3-28-18.prg	6569	10000000	dmadelay/references/test3-28-18.prg.png	pass	
+dmadelay/test3-28-19.prg	6569	10000000	dmadelay/references/test3-28-19.prg.png	pass	
+dmadelay/test3-28-1a.prg	6569	10000000	dmadelay/references/test3-28-1a.prg.png	pass	
+dmadelay/test3-2c-07-ntsc.prg	6567	10000000	dmadelay/references/test3-2c-07-ntsc.prg.png	pass	
+dmadelay/test3-2c-08-ntsc.prg	6567	10000000	dmadelay/references/test3-2c-08-ntsc.prg.png	pass	
+dmadelay/test3-2c-13-ntsc.prg	6567	10000000	dmadelay/references/test3-2c-13-ntsc.prg.png	pass	
+dmadelay/test3-2c-14-ntsc.prg	6567	10000000	dmadelay/references/test3-2c-14-ntsc.prg.png	pass	
+dmadelay/test3-2c-18-ntsc.prg	6567	10000000	dmadelay/references/test3-2c-18-ntsc.prg.png	pass	
+dmadelay/test3-2c-19-ntsc.prg	6567	10000000	dmadelay/references/test3-2c-19-ntsc.prg.png	pass	
+dmadelay/test3-2c-1a-ntsc.prg	6567	10000000	dmadelay/references/test3-2c-1a-ntsc.prg.png	pass	
+fldscroll/fldscroll-20-60.prg	6569	10000000	fldscroll/references/fldscroll-20-60.prg.png	pass	
+fldscroll/fldscroll-21-60.prg	6569	10000000	fldscroll/references/fldscroll-21-60.prg.png	pass	
+fldscroll/fldscroll-22-60.prg	6569	10000000	fldscroll/references/fldscroll-22-60.prg.png	pass	
+fldscroll/fldscroll-29-60.prg	6569	10000000	fldscroll/references/fldscroll-29-60.prg.png	pass	
+fldscroll/fldscroll-2A-60.prg	6569	10000000	fldscroll/references/fldscroll-2A-60.prg.png	pass	
+fldscroll/fldscroll-2B-60.prg	6569	10000000	fldscroll/references/fldscroll-2B-60.prg.png	pass	
+flibug/blackmail-ee.prg	6569	10000000	flibug/references/blackmail-ee.prg.png	pass	
+flibug/blackmail-fixed.prg	6569	10000000	flibug/references/blackmail-fixed.prg.png	pass	
+frodotests/text26.prg	6569	9000000	frodotests/references/text26.prg.png	pass	
+gfxfetch/gfxfetch.prg	6569	10000000	gfxfetch/references/gfxfetch.prg.png	pass	
+gfxfetch/gfxfetch_ntsc.prg	6567	10000000	gfxfetch/references/gfxfetch_ntsc.prg.png	pass	
+greydot/greydot.prg	6569	20000000	greydot/references/greydot.prg.png	pass	
+lp-trigger/test1.prg	6569	20000000	lp-trigger/references/test1.prg.png	pass	
+lp-trigger/test2.prg	6569	20000000	-	pass	
+lp-trigger/test2new.prg	8565	20000000	-	pass	
+lplatency/lplatency.prg	6569	10000000	-	pass	
+phi1timing/phi1timing.prg	6569	10000000	-	pass	
+phi1timing/phi1timing_ntsc.prg	6567	10000000	-	pass	
+rasterirq/rasterirq_hold.prg	6569	10000000	rasterirq/references/rasterirq_hold.prg.png	11672 dots a43bba9fc0e25b7f	A raster interrupt fires again when $D012 moves on with the raster: https://github.com/emu198x/emu198x/issues/3229
+sb_sprite_fetch/sbsprf24-163.prg	6569	11000000	sb_sprite_fetch/references/sbsprf24-163.prg.png	pass	
+sb_sprite_fetch/sbsprf24-164.prg	6569	11000000	sb_sprite_fetch/references/sbsprf24-164.prg.png	11 dots 41e8f3b29252fd00	The first line of a sprite at X=$164 is missing: https://github.com/emu198x/emu198x/issues/3230
+screenpos/screenpos.prg	6569	10000000	screenpos/references/screenpos.prg.png	pass	
+screenpos/screenpos_ntsc.prg	6567	10000000	screenpos/references/screenpos_ntsc.prg.png	pass	
+sequencer-bug/bug.prg	6569	7000000	sequencer-bug/references/bug.prg.png	pass	
+split-tests/bascan/bascan.prg	6569	100000000	-	pass	
+split-tests/fetchsplit/fetchsplit.prg	6569	20000000	split-tests/fetchsplit/references/fetchsplit.prg.png	pass	
+split-tests/fetchsplit/fetchsplit.prg	8565	20000000	split-tests/fetchsplit/references/fetchsplit.prg-8565.png	16 dots 451a6f0c7e29e51f	Two characters differ; the readme says this picture varies between real 8565s, and the reference is one of them
+split-tests/lightpen/lightpen.prg	6569	1000000000	-	pass	
+split-tests/modesplit/modesplit.prg	6567	20000000	split-tests/modesplit/references/modesplit.prg-ntsc.png	326 dots 0ca400228c5b7b45	Mode edges differ from a reference drawn by hand to match a real chip; VICE 3.10 draws the same dots as we do
+split-tests/modesplit/modesplit.prg	6569	20000000	split-tests/modesplit/references/modesplit.prg.png	348 dots 95f74dc03dbb64ca	Mode edges differ from a reference drawn by hand to match a real chip; VICE 3.10 draws the same dots as we do
+split-tests/modesplit/modesplit.prg	8565	20000000	split-tests/modesplit/references/modesplit.prg-8565.png	124 dots 1c9893723fbe0b8d	Mode edges differ from a reference drawn by hand to match a real chip; VICE 3.10 draws the same dots as we do
+split-tests/spritescan/spritescan.prg	6569	1000000000	-	pass	
+spritebug/spritebug-104.prg	6569	10000000	spritebug/references/spritebug-104.prg.png	pass	
+spritebug/spritebug-105.prg	6569	10000000	spritebug/references/spritebug-105.prg.png	pass	
+spritebug/spritebug-106.prg	6569	10000000	spritebug/references/spritebug-106.prg.png	pass	
+spritecollclear/bug2135.prg	6569	10000000	-	pass	
+spritecollisions/sprite-gfx-collision-cycle.prg	6569	10000000	-	pass	
+spritecollisions/sprite-gfx-hi-hi.prg	6569	10000000	-	pass	
+spritecollisions/sprite-gfx-hi-mc.prg	6569	10000000	-	pass	
+spritecollisions/sprite-gfx-mc-hi.prg	6569	10000000	-	pass	
+spritecollisions/sprite-gfx-mc-mc.prg	6569	10000000	-	pass	
+spritecollisions/sprite-sprite-collision-cycle.prg	6569	10000000	-	pass	
+spritecollisions/sprite-sprite-hi-hi.prg	6569	10000000	-	pass	
+spritecollisions/sprite-sprite-hi-mc.prg	6569	10000000	-	pass	
+spritecollisions/sprite-sprite-mc-hi.prg	6569	10000000	-	pass	
+spritecollisions/sprite-sprite-mc-mc.prg	6569	10000000	-	pass	
+spritecollisions/sprite-sprite.prg	6569	10000000	-	pass	
+spritecrunch/spritecrunch-3b-00.prg	6569	21000000	spritecrunch/references/spritecrunch-3b-00.prg.png	pass	
+spritecrunch/spritecrunch-3c-00.prg	6569	21000000	spritecrunch/references/spritecrunch-3c-00.prg.png	pass	
+spritecrunch/spritecrunch-3d-00.prg	6569	21000000	spritecrunch/references/spritecrunch-3d-00.prg.png	pass	
+spritecrunch/spritecrunch2-07.prg	6569	21000000	spritecrunch/references/spritecrunch2-07.prg.png	8 dots b26fc69243198c08	Two four-dot pieces of a crunched sprite line are wrong: https://github.com/emu198x/emu198x/issues/3230
+spritecrunch/spritecrunch2-08.prg	6569	21000000	spritecrunch/references/spritecrunch2-08.prg.png	pass	
+spritecrunch/spritecrunch2-09.prg	6569	21000000	spritecrunch/references/spritecrunch2-09.prg.png	pass	
+spritecrunch/spritecrunch2-25.prg	6569	21000000	spritecrunch/references/spritecrunch2-25.prg.png	pass	
+spritecrunch/spritecrunch2-26.prg	6569	21000000	spritecrunch/references/spritecrunch2-26.prg.png	pass	
+spritecrunch/spritecrunch2-27.prg	6569	21000000	spritecrunch/references/spritecrunch2-27.prg.png	pass	
+spritecrunch/spritecrunch2-28.prg	6569	21000000	spritecrunch/references/spritecrunch2-28.prg.png	pass	
+spritecrunch/spritecrunch2-29.prg	6569	21000000	spritecrunch/references/spritecrunch2-29.prg.png	pass	
+spritedma/d017-54.prg	6569	10000000	spritedma/references/d017-54.prg.png	pass	
+spritedma/d017-54_ntsc.prg	6567	10000000	spritedma/references/d017-54_ntsc.prg.png	pass	
+spritedma/d017-57.prg	6569	10000000	spritedma/references/d017-57.prg.png	pass	
+spritedma/d017-57_ntsc.prg	6567	10000000	spritedma/references/d017-57_ntsc.prg.png	pass	
+spriteenable/spriteenable1.prg	6569	10000000	spriteenable/references/spriteenable1.prg.png	pass	
+spriteenable/spriteenable1_ntsc.prg	6567	10000000	spriteenable/references/spriteenable1_ntsc.prg.png	pass	
+spriteenable/spriteenable2.prg	6569	10000000	spriteenable/references/spriteenable2.prg.png	8 dots ac16d43a5caf06f7	Eight dots of a sprite are missing: https://github.com/emu198x/emu198x/issues/3230
+spriteenable/spriteenable2_ntsc.prg	6567	10000000	spriteenable/references/spriteenable2_ntsc.prg.png	8 dots 728faebae5ac3a16	Eight dots of a sprite are missing: https://github.com/emu198x/emu198x/issues/3230
+spriteenable/spriteenable3.prg	6569	10000000	spriteenable/references/spriteenable3.prg.png	pass	
+spriteenable/spriteenable3_ntsc.prg	6567	10000000	spriteenable/references/spriteenable3_ntsc.prg.png	pass	
+spriteenable/spriteenable4.prg	6569	10000000	spriteenable/references/spriteenable4.prg.png	pass	
+spriteenable/spriteenable4_ntsc.prg	6567	10000000	spriteenable/references/spriteenable4_ntsc.prg.png	pass	
+spriteenable/spriteenable5.prg	6569	10000000	spriteenable/references/spriteenable5.prg.png	pass	
+spriteenable/spriteenable5_ntsc.prg	6567	10000000	spriteenable/references/spriteenable5_ntsc.prg.png	pass	
+spritefetchbug/test-136-2a.prg	6569	10000000	spritefetchbug/references/test-136-2a.prg.png	160 dots b1de4c0bf61b952e	The last sprite is black and white, not grey, at the right edge; VICE 3.10 draws the same dots as we do
+spritefetchbug/test-136-2a.prg	8565	10000000	spritefetchbug/references/test-136-2a.prg.png	160 dots b1de4c0bf61b952e	The last sprite is black and white, not grey, at the right edge; VICE 3.10 draws the same dots as we do
+spritegap/spritegap2.prg	6569	1000000000	-	pass	
+spritegap/spritegap3.prg	6569	1000000000	-	pass	
+spritepriorities/test1.prg	6569	20000000	spritepriorities/references/test1.prg.png	pass	
+spriterestart/spriterestart.prg	6569	9000000	-	pass	
+spritesplit/ss-exp-unexp-hires.prg	6569	10000000	spritesplit/references/ss-exp-unexp-hires.prg.png	pass	
+spritesplit/ss-exp-unexp-hires.prg	8565	10000000	spritesplit/references/ss-exp-unexp-hires.prg-8565.png	pass	
+spritesplit/ss-exp-unexp-mc.prg	6569	10000000	spritesplit/references/ss-exp-unexp-mc.prg.png	pass	
+spritesplit/ss-exp-unexp-mc.prg	8565	10000000	spritesplit/references/ss-exp-unexp-mc.prg-8565.png	pass	
+spritesplit/ss-hires-color.prg	6569	10000000	spritesplit/references/ss-hires-color.prg.png	pass	
+spritesplit/ss-hires-color.prg	8565	10000000	spritesplit/references/ss-hires-color.prg-8565.png	pass	
+spritesplit/ss-hires-mc-exp.prg	6569	10000000	spritesplit/references/ss-hires-mc-exp.prg.png	pass	
+spritesplit/ss-hires-mc-exp.prg	8565	10000000	spritesplit/references/ss-hires-mc-exp.prg-8565.png	pass	
+spritesplit/ss-hires-mc.prg	6569	10000000	spritesplit/references/ss-hires-mc.prg.png	pass	
+spritesplit/ss-hires-mc.prg	8565	10000000	spritesplit/references/ss-hires-mc.prg-8565.png	pass	
+spritesplit/ss-mc-color0.prg	6569	10000000	spritesplit/references/ss-mc-color0.prg.png	pass	
+spritesplit/ss-mc-color0.prg	8565	10000000	spritesplit/references/ss-mc-color0.prg-8565.png	pass	
+spritesplit/ss-mc-color1.prg	6569	10000000	spritesplit/references/ss-mc-color1.prg.png	pass	
+spritesplit/ss-mc-color1.prg	8565	10000000	spritesplit/references/ss-mc-color1.prg-8565.png	pass	
+spritesplit/ss-mc-color2.prg	6569	10000000	spritesplit/references/ss-mc-color2.prg.png	pass	
+spritesplit/ss-mc-color2.prg	8565	10000000	spritesplit/references/ss-mc-color2.prg-8565.png	pass	
+spritesplit/ss-mc-hires-exp.prg	6569	10000000	spritesplit/references/ss-mc-hires-exp.prg.png	pass	
+spritesplit/ss-mc-hires-exp.prg	8565	10000000	spritesplit/references/ss-mc-hires-exp.prg-8565.png	44 dots 6e89c62a233e7fee	Two dots a line differ from the reference; VICE 3.10 draws the same dots as we do: https://github.com/emu198x/emu198x/issues/1630
+spritesplit/ss-mc-hires.prg	6569	10000000	spritesplit/references/ss-mc-hires.prg.png	pass	
+spritesplit/ss-mc-hires.prg	8565	10000000	spritesplit/references/ss-mc-hires.prg-8565.png	44 dots 5e47e15c7800937d	Two dots a line differ from the reference; VICE 3.10 draws the same dots as we do: https://github.com/emu198x/emu198x/issues/1630
+spritesplit/ss-pri-exp.prg	6569	10000000	spritesplit/references/ss-pri-exp.prg.png	pass	
+spritesplit/ss-pri-exp.prg	8565	10000000	spritesplit/references/ss-pri-exp.prg-8565.png	pass	
+spritesplit/ss-pri-mc-exp.prg	6569	10000000	spritesplit/references/ss-pri-mc-exp.prg.png	pass	
+spritesplit/ss-pri-mc-exp.prg	8565	10000000	spritesplit/references/ss-pri-mc-exp.prg-8565.png	pass	
+spritesplit/ss-pri-mc.prg	6569	10000000	spritesplit/references/ss-pri-mc.prg.png	pass	
+spritesplit/ss-pri-mc.prg	8565	10000000	spritesplit/references/ss-pri-mc.prg-8565.png	pass	
+spritesplit/ss-pri.prg	6569	10000000	spritesplit/references/ss-pri.prg.png	pass	
+spritesplit/ss-pri.prg	8565	10000000	spritesplit/references/ss-pri.prg-8565.png	pass	
+spritesplit/ss-unexp-exp-hires.prg	6569	10000000	spritesplit/references/ss-unexp-exp-hires.prg.png	pass	
+spritesplit/ss-unexp-exp-hires.prg	8565	10000000	spritesplit/references/ss-unexp-exp-hires.prg-8565.png	pass	
+spritesplit/ss-unexp-exp-mc.prg	6569	10000000	spritesplit/references/ss-unexp-exp-mc.prg.png	pass	
+spritesplit/ss-unexp-exp-mc.prg	8565	10000000	spritesplit/references/ss-unexp-exp-mc.prg-8565.png	pass	
+spritesplit/ss-xpos.prg	6569	10000000	spritesplit/references/ss-xpos.prg.png	pass	
+spritesplit/ss-xpos.prg	8565	10000000	spritesplit/references/ss-xpos.prg-8565.png	pass	
+spritesteal/spritesteal.prg	6569	100000000	-	pass	
+spritesteal/spritesteal_ntsc.prg	6567	100000000	-	pass	
+spritevssprite/spritevssprite.prg	6569	32000000	-	verdict FF	Two sprites collide 12 X positions too soon; VICE 3.10 fails too: https://github.com/emu198x/emu198x/issues/3230
+spritex/demusinterruptus.prg	6569	6500000	-	pass	
+spritex/testsuite.prg	6569	10000000	-	pass	
+spritex/testsuite_ntsc.prg	6567	10000000	-	pass	
+spritey/spritey.prg	6569	100000000	-	pass	
+vicii_timing/vicii_reg_timing-a5.prg	6569	35000000	vicii_timing/references/vicii_reg_timing-a5.prg.png	7 dots 494500de11011cda	One column at a mode change differs; VICE's list calls the reference unsafe, and VICE 3.10 draws the same dots as we do
+vicii_timing/vicii_reg_timing-a5.prg	8565	35000000	vicii_timing/references/vicii_reg_timing-a5.prg-8565.png	7 dots af5d02cdf662f44a	One column at a mode change differs; VICE's list calls the reference unsafe, and VICE 3.10 draws the same dots as we do
+vicii_timing/vicii_reg_timing-ff.prg	6569	35000000	vicii_timing/references/vicii_reg_timing-ff.prg.png	7 dots 6f6bfb07ffaa6543	One column at a mode change differs; VICE's list calls the reference unsafe, and VICE 3.10 draws the same dots as we do
+vicii_timing/vicii_reg_timing-ff.prg	8565	35000000	vicii_timing/references/vicii_reg_timing-ff.prg-8565.png	14 dots cc78df0a7e1bc6a7	One column at a mode change differs; VICE's list calls the reference unsafe, and VICE 3.10 draws the same dots as we do
+vicii_timing/vicii_reg_timing.prg	6569	35000000	vicii_timing/references/vicii_reg_timing.prg.png	pass	
+vicii_timing/vicii_reg_timing.prg	8565	35000000	vicii_timing/references/vicii_reg_timing.prg-8565.png	pass	
+videomode/rmwtest.prg	6569	10000000	videomode/references/rmwtest.prg.png	pass	
+videomode/rmwtest.prg	8565	10000000	videomode/references/rmwtest.prg-8565.png	pass	
+videomode/rmwtest_ntsc.prg	6567	10000000	videomode/references/rmwtest_ntsc.prg.png	pass	
+videomode/rmwtest_ntsc.prg	8562	10000000	videomode/references/rmwtest_ntsc.prg-8562.png	pass	
+videomode/videomode-v.prg	6569	10000000	videomode/references/videomode-v.prg.png	6 dots 98ddcfb2fea75154	Mode edges differ from a reference drawn by hand to match a real chip; VICE 3.10 draws the same dots as we do
+videomode/videomode-v.prg	8565	10000000	videomode/references/videomode-v.prg-8565.png	1 dots 57e8843f6225736d	Mode edges differ from a reference drawn by hand to match a real chip; VICE 3.10 draws the same dots as we do
+videomode/videomode-v_ntsc.prg	6567	10000000	videomode/references/videomode-v_ntsc.prg.png	116 dots eb918780675fb1f0	The reference is older than the December 2025 build of this program; VICE 3.10 draws the same dots as we do
+videomode/videomode-v_ntsc.prg	8562	10000000	videomode/references/videomode-v_ntsc.prg.png	130 dots 8a778f7ea0156624	The reference is a 6567's and is older than the December 2025 build of this program; VICE 3.10 draws the same dots as we do
+videomode/videomode-w.prg	6569	10000000	videomode/references/videomode-w.prg.png	79 dots 6ba9e59103a47a33	The reference is older than the December 2025 build of this program; VICE 3.10 draws the same dots as we do
+videomode/videomode-w.prg	8565	10000000	videomode/references/videomode-w.prg-8565.png	pass	
+videomode/videomode-w_ntsc.prg	6567	10000000	videomode/references/videomode-w_ntsc.prg.png	79 dots 9e09b57257350ed5	The reference is older than the December 2025 build of this program; VICE 3.10 draws the same dots as we do
+videomode/videomode-w_ntsc.prg	8562	10000000	videomode/references/videomode-w_ntsc.prg.png	90 dots d3f51e83b36bdc58	The reference is a 6567's and is older than the December 2025 build of this program; VICE 3.10 draws the same dots as we do
+videomode/videomode-x.prg	6569	10000000	videomode/references/videomode-x.prg.png	10 dots 79aaac53dd9ebfcb	Mode edges differ from a reference drawn by hand to match a real chip; VICE 3.10 draws the same dots as we do
+videomode/videomode-x.prg	8565	10000000	videomode/references/videomode-x.prg-8565.png	pass	
+videomode/videomode-x_ntsc.prg	6567	10000000	videomode/references/videomode-x_ntsc.prg.png	44 dots a24fd8a18db25dae	The reference is older than the December 2025 build of this program; VICE 3.10 draws the same dots as we do
+videomode/videomode-x_ntsc.prg	8562	10000000	videomode/references/videomode-x_ntsc.prg.png	62 dots ed3f1b48734fb7cb	The reference is a 6567's and is older than the December 2025 build of this program; VICE 3.10 draws the same dots as we do
+videomode/videomode-y.prg	6569	10000000	videomode/references/videomode-y.prg.png	1 dots 4dd7f6153358a730	Mode edges differ from a reference drawn by hand to match a real chip; VICE 3.10 draws the same dots as we do
+videomode/videomode-y.prg	8565	10000000	videomode/references/videomode-y.prg-8565.png	pass	
+videomode/videomode-y_ntsc.prg	6567	10000000	videomode/references/videomode-y_ntsc.prg.png	908 dots c4d1e1e56573f24e	The reference is older than the December 2025 build of this program; VICE 3.10 draws the same dots as we do
+videomode/videomode-y_ntsc.prg	8562	10000000	videomode/references/videomode-y_ntsc.prg.png	912 dots 9287d74eb0103f7c	The reference is a 6567's and is older than the December 2025 build of this program; VICE 3.10 draws the same dots as we do
+videomode/videomode-z.prg	6569	10000000	videomode/references/videomode-z.prg.png	2 dots 16313786890d1e89	Mode edges differ from a reference drawn by hand to match a real chip; VICE 3.10 draws the same dots as we do
+videomode/videomode-z.prg	8565	10000000	videomode/references/videomode-z.prg-8565.png	pass	
+videomode/videomode-z_ntsc.prg	6567	10000000	videomode/references/videomode-z_ntsc.prg.png	pass	
+videomode/videomode-z_ntsc.prg	8562	10000000	videomode/references/videomode-z_ntsc.prg.png	21 dots 94b9b1e7812772d6	The reference is a 6567's, and the 6567 passes; VICE 3.10 draws the same dots as we do
+videomode/videomode1.prg	6569	10000000	videomode/references/videomode1.prg.png	2 dots 2bf041f277cedd9a	Mode edges differ from a reference drawn by hand to match a real chip; VICE 3.10 draws the same dots as we do
+videomode/videomode1.prg	8565	10000000	videomode/references/videomode1.prg-8565.png	pass	
+videomode/videomode1_ntsc.prg	6567	10000000	videomode/references/videomode1_ntsc.prg.png	2976 dots cf278621515ece9a	The reference is older than the December 2025 build of this program; VICE 3.10 draws the same dots as we do
+videomode/videomode1_ntsc.prg	8562	10000000	videomode/references/videomode1_ntsc.prg.png	2980 dots 0751aa2667a4bb0a	The reference is a 6567's and is older than the December 2025 build of this program; VICE 3.10 draws the same dots as we do
+videomode/videomode2.prg	6569	10000000	videomode/references/videomode2.prg.png	pass	
+videomode/videomode2.prg	8565	10000000	videomode/references/videomode2.prg-8565.png	1 dots fdcd50482e5e449d	Mode edges differ from a reference drawn by hand to match a real chip; VICE 3.10 draws the same dots as we do
+videomode/videomode2_ntsc.prg	6567	10000000	videomode/references/videomode2_ntsc.prg.png	5852 dots a8cfe691fa383371	The reference is older than the December 2025 build of this program; VICE 3.10 draws the same dots as we do
+videomode/videomode2_ntsc.prg	8562	10000000	videomode/references/videomode2_ntsc.prg.png	5864 dots f34597369f3f0294	The reference is a 6567's and is older than the December 2025 build of this program; VICE 3.10 draws the same dots as we do
+vsp-tester/vsp-tester-ntsc.prg	6567	15000000	-	verdict FF	DMA delay reads its idle byte from $3FFF, not $38FF; VICE 3.10 fails too: https://github.com/emu198x/emu198x/issues/3231
+vsp-tester/vsp-tester.prg	6569	15000000	-	verdict FF	DMA delay reads its idle byte from $3FFF, not $38FF; VICE 3.10 fails too: https://github.com/emu198x/emu198x/issues/3231
+vspbug/vsp_bug.prg	6569	13000000	-	pass	

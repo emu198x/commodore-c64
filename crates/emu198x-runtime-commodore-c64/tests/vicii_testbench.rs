@@ -110,6 +110,24 @@ fn prepare_prg_on_after_boot(
     cycles_per_frame: u32,
     boot_frames: u32,
 ) -> HeadlessSession<C64Runtime, C64SessionQueryProvider> {
+    let mut session = boot_and_load(prg, model, cycles_per_frame, boot_frames);
+    type_string(
+        &mut session,
+        "RUN\n",
+        DEFAULT_KEY_HOLD_FRAMES,
+        DEFAULT_TYPE_SETTLE_FRAMES,
+    )
+    .expect("typing RUN should succeed");
+    session
+}
+
+/// Boot to the READY prompt and put `prg` in memory, ready to `RUN`.
+fn boot_and_load(
+    prg: &[u8],
+    model: Model,
+    cycles_per_frame: u32,
+    boot_frames: u32,
+) -> HeadlessSession<C64Runtime, C64SessionQueryProvider> {
     let firmware = local_rom_firmware();
     let runtime = C64Runtime::from_firmware(model, &firmware)
         .expect("real C64 firmware should construct a runtime");
@@ -134,14 +152,6 @@ fn prepare_prg_on_after_boot(
         machine.cpu_write(0x2D, (end & 0xFF) as u8);
         machine.cpu_write(0x2E, (end >> 8) as u8);
     }
-
-    type_string(
-        &mut session,
-        "RUN\n",
-        DEFAULT_KEY_HOLD_FRAMES,
-        DEFAULT_TYPE_SETTLE_FRAMES,
-    )
-    .expect("typing RUN should succeed");
     session
 }
 
@@ -1641,4 +1651,248 @@ fn phi1_bus_reads_match_real_machines() {
         let top = |bytes: &[u8]| bytes.iter().map(|byte| byte & 0xF0).collect::<Vec<_>>();
         assert_eq!(top(&colour), top(&bus), "{model:?} colour RAM");
     }
+}
+
+/// One automatic program from VICE's own C64 test list, and what it does here.
+/// `test-data/commodore/c64/vicii-testbench/README.md` describes the columns.
+struct TestlistCase {
+    program: String,
+    chip: String,
+    cycles: u64,
+    /// The picture to match, or `None` for a program that writes a verdict.
+    reference: Option<String>,
+    /// `pass`, or the exact wrong result.
+    expected: String,
+    /// What is wrong, for a known failure.
+    reason: String,
+}
+
+impl TestlistCase {
+    fn name(&self) -> String {
+        format!("{} on the {}", self.program, self.chip)
+    }
+
+    /// Run the program for as long as VICE's list does, counted from power-on,
+    /// or until it writes its verdict to `$D7FF`.
+    fn run(&self, dir: &std::path::Path) -> String {
+        let (model, timing) = match self.chip.as_str() {
+            "6569" => (Model::C64PalBreadbin, TIMING_PAL_BREADBIN),
+            "8565" => (Model::C64cPal, TIMING_PAL_BREADBIN),
+            "6567" => (Model::C64NtscBreadbin, TIMING_NTSC_BREADBIN),
+            "8562" => (Model::C64cNtsc, TIMING_NTSC_BREADBIN),
+            other => panic!("{}: no machine has a {other}", self.program),
+        };
+        let prg = std::fs::read(dir.join(&self.program)).expect("testbench .prg should read");
+        let mut session = boot_and_load(&prg, model, timing.cycles_per_frame, 150);
+        let machine = session.machine_mut().machine_mut();
+        // Put RUN in the KERNAL's keyboard buffer, as VICE's autostart does. A
+        // quick program could give its verdict while a typed key was still held.
+        for (addr, byte) in (0x0277..).zip(*b"RUN\r") {
+            machine.cpu_write(addr, byte);
+        }
+        machine.cpu_write(0x00C6, 4);
+        let mut verdict = None;
+        while verdict.is_none() && machine.cpu().total_cycles < self.cycles {
+            let cpu = machine.cpu();
+            let (value, cycles) = (cpu.data, cpu.total_cycles);
+            // The port at $01 selects I/O there. Otherwise the store is to RAM.
+            let write = !cpu.rw && cpu.addr == 0xD7FF && matches!(machine.peek(1) & 7, 5..=7);
+            machine.tick();
+            if write && machine.cpu().total_cycles != cycles {
+                verdict = Some(value);
+            }
+        }
+
+        let Some(reference) = &self.reference else {
+            return match verdict {
+                Some(0) => "pass".to_owned(),
+                Some(value) => format!("verdict {value:02X}"),
+                None => "no verdict".to_owned(),
+            };
+        };
+        let reference = decode_reference_png(&dir.join(reference));
+        // VICE's NTSC picture starts at raster 28 and wraps to line 0.
+        let top = if reference.height == 247 {
+            28
+        } else {
+            VICE_CROP_Y
+        };
+        let window: Vec<u32> = machine
+            .framebuffer()
+            .as_chunks::<{ FB_WIDTH as usize }>()
+            .0
+            .iter()
+            .cycle()
+            .skip(top as usize)
+            .take(reference.height as usize)
+            .flatten()
+            .copied()
+            .collect();
+        let comparison = compare_indexed(&window, &reference, VICE_CROP_X, 0);
+        let wrong = comparison.reference.len() - comparison.matched_pixels;
+        if wrong == 0 {
+            "pass".to_owned()
+        } else {
+            format!("{wrong} dots {}", &sha256_hex(&comparison.actual)[..16])
+        }
+    }
+}
+
+/// The first line of `cases.tsv`.
+const TESTLIST_COLUMNS: &str = "program\tchip\tcycles\treference\texpected\treason";
+
+/// VICE's own list of automatic VIC-II programs, with what each does here.
+fn testlist() -> Vec<TestlistCase> {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../test-data/commodore/c64/vicii-testbench/cases.tsv"
+    );
+    let table = std::fs::read_to_string(path).expect("cases.tsv");
+    assert_eq!(table.lines().next(), Some(TESTLIST_COLUMNS));
+    table
+        .lines()
+        .skip(1)
+        .map(|line| {
+            let columns: Vec<_> = line.split('\t').collect();
+            let &[program, chip, cycles, reference, expected, reason] = columns.as_slice() else {
+                panic!("cases.tsv needs six columns: {line:?}");
+            };
+            TestlistCase {
+                program: program.to_owned(),
+                chip: chip.to_owned(),
+                cycles: cycles.parse().expect("cycle count"),
+                reference: (reference != "-").then(|| reference.to_owned()),
+                expected: expected.to_owned(),
+                reason: reason.to_owned(),
+            }
+        })
+        .collect()
+}
+
+/// What has to change in `cases.tsv`, or `None` if the result is the recorded
+/// one.
+fn testlist_change(name: &str, expected: &str, actual: &str) -> Option<String> {
+    match (expected, actual) {
+        _ if expected == actual => None,
+        ("pass", _) => Some(format!("{name}: BROKEN, was pass, now {actual}")),
+        (_, "pass") => Some(format!(
+            "{name}: FIXED, was a known failure ({expected}), now passes; record it as one"
+        )),
+        _ => Some(format!("{name}: CHANGED, was {expected}, now {actual}")),
+    }
+}
+
+/// Every known failure says what is wrong, and no case is dropped or listed
+/// twice.
+#[test]
+fn testlist_explains_every_known_failure() {
+    let cases = testlist();
+    assert_eq!(
+        cases.len(),
+        273,
+        "the README says which programs are listed"
+    );
+    let names: std::collections::BTreeSet<_> = cases.iter().map(TestlistCase::name).collect();
+    assert_eq!(names.len(), cases.len(), "a case is listed twice");
+    for case in &cases {
+        assert_eq!(
+            case.expected == "pass",
+            case.reason.is_empty(),
+            "{}: a known failure needs a reason, and a pass has none",
+            case.name()
+        );
+    }
+}
+
+#[test]
+fn testlist_reports_a_change_in_either_direction() {
+    assert_eq!(testlist_change("x", "pass", "pass"), None);
+    assert_eq!(testlist_change("x", "3 dots ab", "3 dots ab"), None);
+    for (expected, actual, word) in [
+        ("pass", "3 dots ab", "BROKEN"),
+        ("3 dots ab", "pass", "FIXED"),
+        ("3 dots ab", "3 dots cd", "CHANGED"),
+        ("verdict FF", "no verdict", "CHANGED"),
+    ] {
+        let report = testlist_change("x", expected, actual).expect("a change");
+        assert!(report.contains(word), "{report}");
+    }
+}
+
+/// Run every automatic VIC-II program in VICE's C64 test list that one of our
+/// machines can run, and compare each result with the one recorded in
+/// `cases.tsv`. A picture that breaks, improves or only changes is reported.
+///
+/// `RUST_TEST_THREADS` limits the threads, as it does for the test runner.
+/// `VICII_TESTLIST_OUTPUT` names a file to write the measured table to.
+#[test]
+#[ignore = "FIXTURE: VICE's VIC-II test list requires C64 ROMs and VIC-II testbench"]
+fn testlist_results_match_the_recorded_ones() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    if !roms_present() || testbench_dir().is_none() {
+        emu198x_test_skip::skip!("C64 ROMs or VIC-II testbench not staged");
+    }
+    let dir = testbench_dir().expect("checked");
+    let cases = testlist();
+    let threads = std::env::var("RUST_TEST_THREADS")
+        .ok()
+        .and_then(|threads| threads.parse().ok())
+        .or_else(|| std::thread::available_parallelism().ok())
+        .map_or(1, std::num::NonZero::get);
+    let next = AtomicUsize::new(0);
+    let mut results: Vec<(usize, String)> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut results = Vec::new();
+                    loop {
+                        let index = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(case) = cases.get(index) else {
+                            return results;
+                        };
+                        results.push((index, case.run(&dir)));
+                    }
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|worker| worker.join().expect("a test program stopped the emulator"))
+            .collect()
+    });
+    results.sort_unstable();
+    assert_eq!(results.len(), cases.len(), "every program runs");
+
+    if let Ok(path) = std::env::var("VICII_TESTLIST_OUTPUT") {
+        let mut table = TESTLIST_COLUMNS.to_owned() + "\n";
+        for (case, (_, actual)) in cases.iter().zip(&results) {
+            let reason = match actual.as_str() {
+                "pass" => "",
+                _ if *actual == case.expected => &case.reason,
+                _ => "EXPLAIN THIS",
+            };
+            let reference = case.reference.as_deref().unwrap_or("-");
+            table += &format!(
+                "{}\t{}\t{}\t{reference}\t{actual}\t{reason}\n",
+                case.program, case.chip, case.cycles
+            );
+        }
+        std::fs::write(path, table).expect("write the measured table");
+    }
+
+    let known = cases.iter().filter(|case| case.expected != "pass").count();
+    eprintln!("{} programs, {known} known failures", cases.len());
+    let changes: Vec<_> = cases
+        .iter()
+        .zip(&results)
+        .filter_map(|(case, (_, actual))| testlist_change(&case.name(), &case.expected, actual))
+        .collect();
+    assert!(
+        changes.is_empty(),
+        "{} of {} programs no longer give the recorded result:\n{}",
+        changes.len(),
+        cases.len(),
+        changes.join("\n")
+    );
 }
