@@ -28,6 +28,22 @@ The runtime recognises the ROMs in MAME's `c64`, `c128`, `c1541`, `c1571` and
 `c1581` sets by checksum, so it finds them in the ROM directory as zips or loose
 files under any name.
 
+## Controllers
+
+The runtime takes host input events by control port, 1 or 2, on the C64 and the
+C128. Port 0 means port 2, where most games look for a joystick:
+
+| Event | Names | What it moves |
+|---|---|---|
+| `Button` | `up`, `down`, `left`, `right`, `fire` | the joystick in that port |
+| `Axis` | `x`, `y` | the port's two paddles, positive clockwise |
+| `Button` | `left`, `right` | the `x` and `y` paddle's button, which share those joystick lines |
+| `Aim` | | the `x` paddle, left to right across the picture |
+
+A paddle reads 0 fully clockwise and 255 fully anticlockwise, and a port with no
+paddle reads 255 too. *Clowns* and *Omega Race* both ask for the paddle in
+port 1.
+
 Each crate is versioned on its own and bumps only when it changes. Releases go
 through release-plz: merging its release pull request tags the crate and
 publishes it.

@@ -31,6 +31,13 @@
 //!   unavoidable in hardware; software polling the keyboard while a
 //!   stick is plugged into port 1 will see phantom presses.
 //!
+//! Two paddles share a port: `Axis` events `x` and `y` turn them, positive
+//! clockwise. An `Aim` event turns the `x` one, from left to right across the
+//! picture, so that a mouse can stand in for it. Aiming off the picture leaves
+//! the paddle where it was. Their buttons are on joystick lines, `left` for the
+//! `x` paddle and `right` for the `y` one (the paddle routine in Commodore's
+//! *Commodore 64 Programmer's Reference Guide*, 1982, reads them as bits 2 and 3).
+//!
 //! - `InputEvent::Button { port: 3 | 4, … }` → the joysticks in a user-port
 //!   adapter, when one is plugged in (see the runtime's
 //!   `set_user_port_joysticks`).
@@ -155,6 +162,14 @@ pub(crate) fn apply_control_port_event(ports: &mut ControlPorts, event: &InputEv
             // the SID surfaces it at POTX/POTY once the CIA #1 mux selects that
             // port.
             let _ = ports.set_paddle(machine_port, axis, axis_to_pot8(*value));
+        }
+        InputEvent::Aim {
+            port,
+            at: Some((x, _)),
+        } => {
+            if let Some(machine_port) = machine_port(*port) {
+                let _ = ports.set_paddle(machine_port, 0, axis_to_pot8(*x));
+            }
         }
         _ => {}
     }
@@ -548,6 +563,24 @@ mod tests {
         // The port-0 alias lands on the same main gameport (2).
         apply_input_event(&mut m, &axis_event(0, "x", i16::MIN));
         assert_eq!(converted_pots(&mut m).0, 255, "port 0 aliases gameport 2 X");
+    }
+
+    #[test]
+    fn aiming_turns_the_ports_x_paddle() {
+        for (port, select) in [(1, 0x40), (2, 0x80)] {
+            let mut m = make_machine();
+            m.cpu_write(0xDC02, 0xFF);
+            m.cpu_write(0xDC00, select);
+            let mut read = |at| {
+                apply_input_event(&mut m, &InputEvent::Aim { port, at });
+                converted_pots(&mut m)
+            };
+            assert_eq!(read(None), (0xFF, 0xFF), "nothing is plugged in");
+            assert_eq!(read(Some((i16::MIN, 0))), (255, 0xFF));
+            assert_eq!(read(Some((0, 0))), (127, 0xFF));
+            assert_eq!(read(Some((i16::MAX, 0))), (0, 0xFF));
+            assert_eq!(read(None), (0, 0xFF), "it stays where it was");
+        }
     }
 
     #[test]
