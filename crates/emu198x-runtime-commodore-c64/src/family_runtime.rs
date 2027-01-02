@@ -623,6 +623,13 @@ impl KeyboardTarget for C64RuntimeKind {
             Self::C128(rt) => rt.key_timing(),
         }
     }
+
+    fn catch_up_frames(&self, ch: char, line_length: u32) -> u32 {
+        match self {
+            Self::C64(rt) => rt.catch_up_frames(ch, line_length),
+            Self::C128(rt) => rt.catch_up_frames(ch, line_length),
+        }
+    }
 }
 
 impl SessionQueryProvider<C64RuntimeKind> for C64SessionQueryProvider {
@@ -642,5 +649,26 @@ impl SessionQueryProvider<C64RuntimeKind> for C64SessionQueryProvider {
             C64RuntimeKind::C64(rt) => self.query(rt, path),
             C64RuntimeKind::C128(rt) => self.query(rt, path),
         }
+    }
+}
+
+#[cfg(test)]
+mod typing_tests {
+    use super::{C64RuntimeKind, C64Variant};
+    use crate::{C128Model, Model};
+    use emu198x_shell::KeyboardTarget;
+
+    /// The times come from the real ROMs; `tests/typed_program.rs` checks the
+    /// C64's.
+    #[test]
+    fn typed_text_waits_for_the_rom() {
+        let c64 = C64RuntimeKind::blank(C64Variant::C64(Model::C64PalBreadbin));
+        assert_eq!(c64.catch_up_frames('A', 70), 0);
+        assert!(c64.catch_up_frames('\n', 8) >= 46);
+        assert!(c64.catch_up_frames('\n', 66) >= 77);
+        let c128 = C64RuntimeKind::blank(C64Variant::C128(C128Model::C128Pal));
+        assert_eq!(c128.catch_up_frames('A', 70), 0);
+        assert!(c128.catch_up_frames('\n', 8) >= 143);
+        assert!(c128.catch_up_frames('\n', 140) >= 236);
     }
 }

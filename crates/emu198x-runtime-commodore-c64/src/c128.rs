@@ -531,6 +531,14 @@ impl C64FamilyMachine for C128 {
         ))
     }
 
+    /// BASIC 7.0 is slower than the C64's. A 140-character expression needs up
+    /// to 93 frames with 5 KB of program. With 20 KB, a short new line needs 90
+    /// and one that replaces another needs 143. A line that goes in ahead of 50
+    /// KB needs 300, which this does not cover.
+    fn line_storing_frames(line_length: u32) -> u32 {
+        150 + line_length
+    }
+
     fn is_extra_key_name(name: &str) -> bool {
         is_40_80_key(name)
             || name.eq_ignore_ascii_case("capslock")
