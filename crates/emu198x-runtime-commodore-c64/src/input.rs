@@ -153,7 +153,7 @@ pub(crate) fn apply_control_port_event(ports: &mut ControlPorts, event: &InputEv
             };
             // The paddle pot is an 8-bit reading on the selected control port;
             // the SID surfaces it at POTX/POTY once the CIA #1 mux selects that
-            // port. Flip at the source if a title reads inverted.
+            // port.
             let _ = ports.set_paddle(machine_port, axis, axis_to_pot8(*value));
         }
         _ => {}
@@ -191,9 +191,12 @@ fn paddle_axis(name: &str) -> Option<u8> {
 }
 
 /// Scale a normalized signed axis (`i16::MIN..=i16::MAX`) onto the 8-bit paddle
-/// pot range (`0..=255`); `0` lands near centre (`128`).
+/// pot range (`0..=255`); `0` lands near centre. Positive is clockwise, which
+/// lowers the reading: "Counterclockwise rotation of the paddle knob increases
+/// the value read by the 64, and vice versa" (*Programming the Commodore 64*,
+/// COMPUTE!).
 fn axis_to_pot8(value: i16) -> u8 {
-    let shifted = i32::from(value) - i32::from(i16::MIN); // 0..=65535
+    let shifted = i32::from(i16::MAX) - i32::from(value); // 0..=65535
     u8::try_from((shifted * 255) / 65535).unwrap_or(255)
 }
 
@@ -517,8 +520,8 @@ mod tests {
 
     #[test]
     fn axis_scales_to_the_8bit_pot_range() {
-        assert_eq!(axis_to_pot8(i16::MIN), 0);
-        assert_eq!(axis_to_pot8(i16::MAX), 255);
+        assert_eq!(axis_to_pot8(i16::MIN), 255);
+        assert_eq!(axis_to_pot8(i16::MAX), 0);
         assert!((120..=136).contains(&axis_to_pot8(0)));
     }
 
@@ -540,11 +543,11 @@ mod tests {
 
         // Select control port 2 (PA7 = 1 → mux mask 2).
         m.cpu_write(0xDC00, 0x80);
-        assert_eq!(converted_pots(&mut m), (255, 0), "port 2 X max, Y min");
+        assert_eq!(converted_pots(&mut m), (0, 255), "port 2 X max, Y min");
 
         // The port-0 alias lands on the same main gameport (2).
         apply_input_event(&mut m, &axis_event(0, "x", i16::MIN));
-        assert_eq!(converted_pots(&mut m).0, 0, "port 0 aliases gameport 2 X");
+        assert_eq!(converted_pots(&mut m).0, 255, "port 0 aliases gameport 2 X");
     }
 
     #[test]
