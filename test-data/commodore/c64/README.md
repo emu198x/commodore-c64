@@ -22,3 +22,5 @@ boundary.
   used by focused tests.
 - [`vicii-vice-survey/`](https://github.com/emu198x/commodore-c64/tree/main/test-data/commodore/c64/vicii-vice-survey/) pins the external programs,
   reference images and firmware used by the VIC-II breadth survey.
+- [`vicii-testbench/`](https://github.com/emu198x/commodore-c64/tree/main/test-data/commodore/c64/vicii-testbench/) lists VICE's automatic VIC-II test
+  programs and the result each one gives here, checked every night.

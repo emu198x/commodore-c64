@@ -8,6 +8,10 @@ The survey supplies the before-and-after evidence for the
 It is a diagnostic measurement, not a general VIC-II pass rate or a
 physical-hardware-conformance claim.
 
+The survey is run by hand. Every night, CI runs
+[all of VICE's automatic VIC-II programs](../test-data/commodore/c64/vicii-testbench/README.md)
+and fails if any result changes.
+
 ## Inputs
 
 The runner requires two explicit directories:
