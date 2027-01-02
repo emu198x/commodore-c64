@@ -1608,6 +1608,16 @@ impl<M: C64FamilyMachine> emu198x_shell::KeyboardTarget for C64FamilyRuntime<M> 
             default_type_settle_frames: crate::DEFAULT_TYPE_SETTLE_FRAMES,
         }
     }
+
+    /// Keys typed while BASIC stores a line wait in a ten-key buffer, and are
+    /// lost once it is full.
+    fn catch_up_frames(&self, ch: char, line_length: u32) -> u32 {
+        if matches!(ch, '\n' | '\r') {
+            M::line_storing_frames(line_length)
+        } else {
+            0
+        }
+    }
 }
 
 /// Maps an IEC device number (8–11) to its port index (0–3), or `None` when out

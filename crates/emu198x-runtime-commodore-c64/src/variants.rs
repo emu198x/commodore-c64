@@ -285,6 +285,17 @@ pub trait C64FamilyMachine: Sized + 'static {
         false
     }
 
+    /// Frames a script leaves after Return before it types the next line, so
+    /// BASIC has stored this one and the keyboard buffer has room.
+    ///
+    /// Storing takes longer for a longer line, and for a bigger program, which
+    /// BASIC moves and relinks. With 33 KB of program the C64 needs up to 18
+    /// frames for a short new line, 46 for one that replaces another, and 31
+    /// for a 66-character expression.
+    fn line_storing_frames(line_length: u32) -> u32 {
+        65 + line_length / 2
+    }
+
     /// Insert one image into a media slot.
     ///
     /// # Errors
