@@ -91,6 +91,11 @@ fn joysticks_and_paddles_reach_the_program() {
         axis("y", 0),
     ];
     assert_eq!(seen(&mut runtime, &moved), [0xBF, 0xFF, 0x00, 0x7F]);
+    let aimed = InputEvent::Aim {
+        port: 2,
+        at: Some((i16::MIN, 0)),
+    };
+    assert_eq!(seen(&mut runtime, &[aimed]), [0xBF, 0xFF, 0xFF, 0x7F]);
 }
 
 #[test]
